@@ -160,6 +160,18 @@ Tenant details, login credentials and unit assignment
     color: #64748b;
 }
 
+/* LEASE DATE FIELDS */
+.tenant-lease-fields {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 15px 17px;
+}
+
+.tenant-lease-fields[hidden] {
+    display: none !important;
+}
+
 /* LOCATION SELECTOR */
 .location-selector {
     grid-column: 1 / -1;
@@ -544,6 +556,11 @@ Tenant details, login credentials and unit assignment
         gap: 13px;
     }
 
+    .tenant-lease-fields {
+        grid-template-columns: 1fr;
+        gap: 13px;
+    }
+
     .location-selector {
         padding: 13px;
     }
@@ -827,32 +844,37 @@ Tenant details, login credentials and unit assignment
                     {% endfor %}
                 </div>
 
-                <!-- LEASE START -->
-                <div class="tenant-field">
-                    <label for="id_lease_start_date">Lease Start Date</label>
+                <!-- LEASE DATES: SHOWN ONLY FOR RENTAL TENANT -->
+                <div class="tenant-lease-fields"
+                     id="tenantLeaseFields"
+                     {% if values.tenant_type == 'owner' %}hidden{% endif %}>
 
-                    <input type="date"
-                           name="lease_start_date"
-                           id="id_lease_start_date"
-                           value="{{ values.lease_start_date|default:'' }}">
+                    <div class="tenant-field">
+                        <label for="id_lease_start_date">Lease Start Date</label>
 
-                    {% for error in errors.lease_start_date %}
-                        <div class="tenant-error">{{ error }}</div>
-                    {% endfor %}
-                </div>
+                        <input type="date"
+                               name="lease_start_date"
+                               id="id_lease_start_date"
+                               value="{{ values.lease_start_date|default:'' }}">
 
-                <!-- LEASE END -->
-                <div class="tenant-field">
-                    <label for="id_lease_end_date">Lease End Date</label>
+                        {% for error in errors.lease_start_date %}
+                            <div class="tenant-error">{{ error }}</div>
+                        {% endfor %}
+                    </div>
 
-                    <input type="date"
-                           name="lease_end_date"
-                           id="id_lease_end_date"
-                           value="{{ values.lease_end_date|default:'' }}">
+                    <div class="tenant-field">
+                        <label for="id_lease_end_date">Lease End Date</label>
 
-                    {% for error in errors.lease_end_date %}
-                        <div class="tenant-error">{{ error }}</div>
-                    {% endfor %}
+                        <input type="date"
+                               name="lease_end_date"
+                               id="id_lease_end_date"
+                               value="{{ values.lease_end_date|default:'' }}">
+
+                        {% for error in errors.lease_end_date %}
+                            <div class="tenant-error">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+
                 </div>
 
                 <!-- NOTES -->
@@ -999,6 +1021,38 @@ document.addEventListener("DOMContentLoaded", function () {
     const addButton = document.getElementById("addAnotherLocation");
     const dial = document.getElementById("tenantDialCode");
     const save = document.getElementById("saveTenantBtn");
+
+    /*
+     * LEASE DATE VISIBILITY
+     * Rental Tenant: show and enable lease date fields.
+     * Owner: hide and disable lease date fields.
+     */
+    const tenantType = document.getElementById("id_tenant_type");
+    const leaseFields = document.getElementById("tenantLeaseFields");
+    const leaseStart = document.getElementById("id_lease_start_date");
+    const leaseEnd = document.getElementById("id_lease_end_date");
+
+    function toggleLeaseFields() {
+        if (!tenantType || !leaseFields || !leaseStart || !leaseEnd) {
+            return;
+        }
+
+        const isRental = tenantType.value === "rental";
+
+        leaseFields.hidden = !isRental;
+        leaseStart.disabled = !isRental;
+        leaseEnd.disabled = !isRental;
+
+        if (!isRental) {
+            leaseStart.value = "";
+            leaseEnd.value = "";
+        }
+    }
+
+    if (tenantType) {
+        tenantType.addEventListener("change", toggleLeaseFields);
+        toggleLeaseFields();
+    }
 
     if (!grid || !firstCard || !addButton || !dial || !save) {
         return;

@@ -15,135 +15,125 @@
 {% block content %}
 
 <style>
-
 /* ============================================================
    COMPANY DETAIL PAGE
 ============================================================ */
 
 .company-detail-page {
     width: 100%;
-    max-width: 640px;
+    max-width: 700px;
     margin: 0 auto;
+    padding: 6px 0 18px;
+    box-sizing: border-box;
 }
 
+.company-detail-page *,
+.company-detail-page *::before,
+.company-detail-page *::after {
+    box-sizing: border-box;
+}
 
-/* ============================================================
-   MAIN CARD
-============================================================ */
+/* MAIN CARD */
 
 .company-detail-card {
+    width: 100%;
     background: #ffffff;
-    border: 1px solid #dbe3ef;
-    border-radius: 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
     overflow: hidden;
-    box-shadow:
-        0 5px 16px rgba(15, 23, 42, 0.05),
-        0 2px 4px rgba(15, 23, 42, 0.02);
+    box-shadow: 0 5px 16px rgba(15, 23, 42, 0.07);
 }
 
-
-/* ============================================================
-   HEADER
-============================================================ */
+/* HEADER */
 
 .company-detail-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    padding: 9px 13px;
-    background: linear-gradient(
-        135deg,
-        #eff6ff 0%,
-        #ffffff 85%
-    );
-    border-bottom: 1px solid #e2e8f0;
+    gap: 12px;
+    padding: 14px 18px;
+    background: linear-gradient(135deg, #eff6ff 0%, #ffffff 100%);
+    border-bottom: 1px solid #dbeafe;
 }
 
 .company-detail-header-left {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
+    min-width: 0;
 }
 
 .company-detail-header-icon {
-    width: 30px;
-    height: 30px;
+    width: 38px;
+    height: 38px;
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    border-radius: 7px;
+    border-radius: 9px;
     background: #dbeafe;
     border: 1px solid #bfdbfe;
-    color: #2563eb;
-    font-size: 15px;
+    color: #1d4ed8;
+    font-size: 19px;
 }
 
 .company-detail-header-title {
     color: #0f172a;
-    font-size: 16px;
+    font-size: 18px;
     font-weight: 800;
-    line-height: 1.2;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
 }
 
 .company-detail-header-subtitle {
-    margin-top: 2px;
-    color: #64748b;
-    font-size: 10px;
+    margin-top: 3px;
+    color: #475569;
+    font-size: 11px;
+    line-height: 1.4;
 }
 
-
-/* ============================================================
-   STATUS
-============================================================ */
+/* STATUS */
 
 .company-status {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 4px 7px;
-    border-radius: 6px;
-    font-size: 10px;
+    justify-content: center;
+    gap: 6px;
+    flex-shrink: 0;
+    padding: 6px 9px;
+    border-radius: 999px;
+    font-size: 11px;
     font-weight: 800;
     white-space: nowrap;
 }
 
 .company-status.active {
     background: #dcfce7;
-    border: 1px solid #bbf7d0;
-    color: #15803d;
+    border: 1px solid #86efac;
+    color: #166534;
 }
 
 .company-status.inactive {
     background: #fee2e2;
-    border: 1px solid #fecaca;
-    color: #b91c1c;
+    border: 1px solid #fca5a5;
+    color: #991b1b;
 }
 
 .company-status-dot {
-    width: 5px;
-    height: 5px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
     background: currentColor;
 }
 
-
-/* ============================================================
-   BODY
-============================================================ */
+/* BODY AND SECTIONS */
 
 .company-detail-body {
-    padding: 10px;
+    padding: 18px;
 }
 
-
-/* ============================================================
-   SECTION
-============================================================ */
-
 .company-section {
-    margin-bottom: 8px;
+    margin-bottom: 18px;
 }
 
 .company-section:last-child {
@@ -153,317 +143,256 @@
 .company-section-title {
     display: flex;
     align-items: center;
-    gap: 5px;
-    margin-bottom: 4px;
-    color: #334155;
-    font-size: 11px;
+    gap: 7px;
+    margin: 0 0 9px;
+    color: #1e293b;
+    font-size: 12px;
     font-weight: 800;
+    line-height: 1.4;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.035em;
 }
 
 .company-section-title i {
     color: #2563eb;
-    font-size: 13px;
+    font-size: 16px;
 }
 
-
-/* ============================================================
-   DETAIL GRID
-============================================================ */
+/* DETAIL GRID */
 
 .company-detail-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px;
+    gap: 8px;
+    align-items: stretch;
 }
 
-
-/* ============================================================
-   DETAIL ITEM
-============================================================ */
+/* DETAIL ITEMS */
 
 .company-detail-item {
-    min-height: 39px;
-    padding: 5px 8px;
-    border: 1px solid #e2e8f0;
-    border-radius: 6px;
-    background: #ffffff;
-    transition:
-        background 0.15s ease,
-        border-color 0.15s ease;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    min-height: 64px;
+    padding: 11px 12px;
+    background: #f8fafc;
+    border: 1px solid #dbe3ef;
+    border-radius: 8px;
+    transition: background 0.18s ease, border-color 0.18s ease;
 }
 
 .company-detail-item:hover {
-    background: #f8fafc;
-    border-color: #cbd5e1;
+    background: #f1f5f9;
+    border-color: #b6c5d8;
 }
 
 .company-detail-label {
-    margin-bottom: 2px;
-    color: #94a3b8;
-    font-size: 8px;
+    margin-bottom: 5px;
+    color: #475569;
+    font-size: 10px;
     font-weight: 800;
+    line-height: 1.35;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.035em;
 }
 
 .company-detail-value {
     color: #0f172a;
-    font-size: 12px;
-    font-weight: 650;
-    line-height: 1.25;
-    word-break: break-word;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
 }
 
 .company-detail-value.muted {
-    color: #94a3b8;
+    color: #64748b;
     font-weight: 500;
 }
-
-
-/* ============================================================
-   FULL WIDTH
-============================================================ */
 
 .company-detail-item.full-width {
     grid-column: 1 / -1;
 }
 
-
-/* ============================================================
-   TAX STATUS
-============================================================ */
+/* TAX STATUS */
 
 .tax-enabled,
 .tax-disabled {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    font-size: 11px;
+    gap: 6px;
+    font-size: 12px;
     font-weight: 800;
+    line-height: 1.4;
 }
 
 .tax-enabled {
-    color: #15803d;
+    color: #166534;
 }
 
 .tax-disabled {
-    color: #64748b;
+    color: #475569;
 }
 
-
-/* ============================================================
-   ADMIN
-============================================================ */
-
-.admin-card {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 5px 8px;
-    border: 1px solid #e2e8f0;
-    border-radius: 6px;
-    background: #f8fafc;
-}
-
-.admin-card-left {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    min-width: 0;
-}
-
-.admin-avatar {
-    width: 27px;
-    height: 27px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    border-radius: 7px;
-    background: #e0e7ff;
-    color: #4338ca;
-    font-size: 13px;
-}
-
-.admin-name {
-    color: #0f172a;
-    font-size: 12px;
-    font-weight: 750;
-}
-
-.admin-username {
-    margin-top: 1px;
-    color: #64748b;
-    font-size: 9px;
-    line-height: 1.25;
-}
-
-.admin-status {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    padding: 3px 6px;
-    border-radius: 5px;
-    background: #dcfce7;
-    color: #15803d;
-    font-size: 9px;
-    font-weight: 800;
-    white-space: nowrap;
-}
-
-
-/* ============================================================
-   ACTIONS
-============================================================ */
+/* ACTION BUTTONS */
 
 .company-detail-actions {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 6px;
-    margin-top: 8px;
-    padding-top: 7px;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 18px;
+    padding-top: 14px;
     border-top: 1px solid #e2e8f0;
 }
 
 .company-btn {
-    min-height: 29px;
+    min-height: 36px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
-    padding: 0 9px;
-    border-radius: 6px;
+    gap: 6px;
+    padding: 0 13px;
+    border-radius: 7px;
     text-decoration: none;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 800;
-    transition:
-        background 0.18s ease,
-        border-color 0.18s ease,
-        color 0.18s ease,
-        transform 0.18s ease;
+    line-height: 1.4;
+    transition: background 0.18s ease, border-color 0.18s ease,
+                color 0.18s ease, transform 0.18s ease;
 }
 
 .company-btn:hover {
     transform: translateY(-1px);
 }
 
+.company-btn:focus-visible {
+    outline: 3px solid #93c5fd;
+    outline-offset: 3px;
+}
 
-/* ============================================================
-   BACK BUTTON
-============================================================ */
+/* BACK BUTTON */
 
 .company-btn-back {
     background: #ffffff;
     border: 1px solid #cbd5e1;
-    color: #475569;
+    color: #334155;
 }
 
 .company-btn-back:hover {
-    background: #f8fafc;
+    background: #f1f5f9;
     border-color: #94a3b8;
-    color: #1e293b;
+    color: #0f172a;
 }
 
-
-/* ============================================================
-   EDIT BUTTON
-============================================================ */
+/* EDIT BUTTON */
 
 .company-btn-edit {
-    background: #eff6ff;
-    border: 1px solid #bfdbfe;
-    color: #1d4ed8;
+    background: #2563eb;
+    border: 1px solid #2563eb;
+    color: #ffffff;
 }
 
 .company-btn-edit:hover {
-    background: #dbeafe;
-    border-color: #93c5fd;
-    color: #1e40af;
+    background: #1d4ed8;
+    border-color: #1d4ed8;
+    color: #ffffff;
 }
 
+/* RESPONSIVE LAYOUT */
 
-/* ============================================================
-   MOBILE
-============================================================ */
-
-@media (max-width: 700px) {
-
+@media (max-width: 560px) {
     .company-detail-page {
         max-width: 100%;
+        padding: 4px 0 14px;
     }
 
     .company-detail-header {
         align-items: flex-start;
         flex-direction: column;
-        padding: 9px 11px;
+        gap: 10px;
+        padding: 13px 14px;
+    }
+
+    .company-detail-header-left {
+        align-items: flex-start;
+        gap: 9px;
+    }
+
+    .company-detail-header-icon {
+        width: 34px;
+        height: 34px;
+        font-size: 17px;
+    }
+
+    .company-detail-header-title {
+        font-size: 16px;
+    }
+
+    .company-detail-header-subtitle {
+        font-size: 10px;
     }
 
     .company-detail-body {
-        padding: 8px;
+        padding: 14px;
+    }
+
+    .company-section {
+        margin-bottom: 16px;
     }
 
     .company-detail-grid {
         grid-template-columns: 1fr;
-        gap: 4px;
+        gap: 7px;
     }
 
     .company-detail-item.full-width {
         grid-column: auto;
     }
 
+    .company-detail-item {
+        min-height: 58px;
+        padding: 10px 11px;
+    }
+
+    .company-detail-value {
+        font-size: 13px;
+    }
+
     .company-detail-actions {
         flex-direction: column-reverse;
         align-items: stretch;
+        gap: 8px;
+        margin-top: 16px;
+        padding-top: 12px;
     }
 
     .company-btn {
         width: 100%;
-    }
-
-    .admin-card {
-        align-items: flex-start;
-        flex-direction: column;
-        gap: 6px;
+        min-height: 38px;
     }
 }
 
-
-/* Consistent detail spacing and readable alignment */
-.company-detail-page { max-width: 900px; width: 100%; }
-.company-detail-body { padding: 16px 18px; }
-.company-section { margin-bottom: 16px; }
-.company-section-title { margin-bottom: 8px; font-size: 11px; }
-.company-detail-grid { gap: 9px 12px; align-items: stretch; }
-.company-detail-item { min-width: 0; min-height: 54px; padding: 10px 12px; display:flex; flex-direction:column; justify-content:center; }
-.company-detail-label { font-size: 9px; margin-bottom: 4px; }
-.company-detail-value { font-size: 12px; line-height: 1.45; overflow-wrap:anywhere; }
-@media(max-width:650px){ .company-detail-body{padding:12px;} .company-detail-grid{grid-template-columns:1fr;gap:7px;} }
+@media (prefers-reduced-motion: reduce) {
+    .company-detail-item,
+    .company-btn {
+        transition: none;
+    }
+}
 </style>
 
-
 <div class="company-detail-page">
-
     <div class="company-detail-card">
 
-
-        <!-- ==================================================
-             HEADER
-        ================================================== -->
-
+        <!-- HEADER -->
         <div class="company-detail-header">
-
             <div class="company-detail-header-left">
-
                 <div class="company-detail-header-icon">
                     <i class="ph-fill ph-buildings"></i>
                 </div>
 
                 <div>
-
                     <div class="company-detail-header-title">
                         {{ company.name }}
                     </div>
@@ -471,466 +400,195 @@
                     <div class="company-detail-header-subtitle">
                         Company / Client Information
                     </div>
-
                 </div>
-
             </div>
 
-
-            <!-- STATUS -->
-
             {% if company.status %}
-
                 <div class="company-status active">
-
                     <span class="company-status-dot"></span>
-
                     Active
-
                 </div>
-
             {% else %}
-
                 <div class="company-status inactive">
-
                     <span class="company-status-dot"></span>
-
                     Inactive
-
                 </div>
-
             {% endif %}
-
         </div>
 
-
-        <!-- ==================================================
-             BODY
-        ================================================== -->
-
+        <!-- BODY -->
         <div class="company-detail-body">
 
-
-            <!-- =================================================
-                 COMPANY INFORMATION
-            ================================================= -->
-
+            <!-- COMPANY INFORMATION -->
             <div class="company-section">
-
                 <div class="company-section-title">
-
                     <i class="ph ph-buildings"></i>
-
                     Company Information
-
                 </div>
 
-
                 <div class="company-detail-grid">
-
-
-                    <!-- COMPANY NAME -->
-
                     <div class="company-detail-item">
-
                         <div class="company-detail-label">
                             Company / Client Name
                         </div>
-
                         <div class="company-detail-value">
                             {{ company.name }}
                         </div>
-
                     </div>
 
-
-                    <!-- TAX NUMBER -->
-
                     <div class="company-detail-item">
-
                         <div class="company-detail-label">
                             Tax Number
                         </div>
-
                         <div class="company-detail-value">
-
                             {% if company.tax_number %}
-
                                 {{ company.tax_number }}
-
                             {% else %}
-
                                 <span class="company-detail-value muted">
                                     Not provided
                                 </span>
-
                             {% endif %}
-
                         </div>
-
                     </div>
 
-
-                    <!-- ADDRESS -->
-
                     <div class="company-detail-item full-width">
-
                         <div class="company-detail-label">
                             Address
                         </div>
-
                         <div class="company-detail-value">
-
                             {% if company.address %}
-
                                 {{ company.address|linebreaksbr }}
-
                             {% else %}
-
                                 <span class="company-detail-value muted">
                                     Not provided
                                 </span>
-
                             {% endif %}
-
                         </div>
-
                     </div>
-
                 </div>
-
             </div>
 
-
-            <!-- =================================================
-                 LOCATION
-            ================================================== -->
-
+            <!-- LOCATION -->
             <div class="company-section">
-
                 <div class="company-section-title">
-
                     <i class="ph ph-map-pin"></i>
-
                     Location
-
                 </div>
 
-
                 <div class="company-detail-grid">
-
-
-                    <!-- COUNTRY -->
-
                     <div class="company-detail-item">
-
                         <div class="company-detail-label">
                             Country
                         </div>
-
                         <div class="company-detail-value">
-
                             {% if company.country %}
-
                                 {{ company.country.name }}
-
                             {% else %}
-
                                 <span class="company-detail-value muted">
                                     Not provided
                                 </span>
-
                             {% endif %}
-
                         </div>
-
                     </div>
 
-
-                    <!-- STATE -->
-
                     <div class="company-detail-item">
-
                         <div class="company-detail-label">
                             State / Province / Emirate
                         </div>
-
                         <div class="company-detail-value">
-
                             {% if company.state %}
-
                                 {{ company.state.name }}
-
                             {% else %}
-
                                 <span class="company-detail-value muted">
                                     Not provided
                                 </span>
-
                             {% endif %}
-
                         </div>
-
                     </div>
 
-
-                    <!-- DISTRICT -->
-
                     <div class="company-detail-item">
-
                         <div class="company-detail-label">
                             District
                         </div>
-
                         <div class="company-detail-value">
-
                             {% if company.district %}
-
                                 {{ company.district.name }}
-
                             {% else %}
-
                                 <span class="company-detail-value muted">
                                     Not provided
                                 </span>
-
                             {% endif %}
-
                         </div>
-
                     </div>
 
-
-                    <!-- AREA -->
-
                     <div class="company-detail-item">
-
                         <div class="company-detail-label">
                             Area
                         </div>
-
                         <div class="company-detail-value">
-
                             {% if company.area %}
-
                                 {{ company.area.name }}
-
                             {% else %}
-
                                 <span class="company-detail-value muted">
                                     Not provided
                                 </span>
-
                             {% endif %}
-
                         </div>
-
                     </div>
-
                 </div>
-
             </div>
 
-
-            <!-- =================================================
-                 TAX INFORMATION
-            ================================================== -->
-
+            <!-- TAX INFORMATION -->
             <div class="company-section">
-
                 <div class="company-section-title">
-
                     <i class="ph ph-receipt"></i>
-
                     Tax Information
-
                 </div>
 
-
                 <div class="company-detail-grid">
-
                     <div class="company-detail-item">
-
                         <div class="company-detail-label">
                             Applicable Tax
                         </div>
 
                         {% if company.applicable_tax %}
-
                             <div class="tax-enabled">
-
                                 <i class="ph-fill ph-check-circle"></i>
-
                                 Tax Applicable
-
                             </div>
-
                         {% else %}
-
                             <div class="tax-disabled">
-
                                 <i class="ph-fill ph-minus-circle"></i>
-
                                 Tax Not Applicable
-
                             </div>
-
                         {% endif %}
-
                     </div>
-
                 </div>
-
             </div>
 
-
-            <!-- =================================================
-                 COMPANY ADMIN
-            ================================================== -->
-
-            <div class="company-section">
-
-                <div class="company-section-title">
-
-                    <i class="ph ph-user-circle"></i>
-
-                    Company Admin
-
-                </div>
-
-
-                {% for admin in company.admins.all %}
-
-                    <div class="admin-card">
-
-                        <div class="admin-card-left">
-
-                            <div class="admin-avatar">
-
-                                <i class="ph-fill ph-user"></i>
-
-                            </div>
-
-
-                            <div>
-
-                                <div class="admin-name">
-
-                                    {% if admin.user.get_full_name %}
-
-                                        {{ admin.user.get_full_name }}
-
-                                    {% else %}
-
-                                        {{ admin.user.username }}
-
-                                    {% endif %}
-
-                                </div>
-
-
-                                <div class="admin-username">
-
-                                    Username: {{ admin.user.username }}
-
-                                    {% if admin.user.email %}
-
-                                        &nbsp; • &nbsp;
-
-                                        {{ admin.user.email }}
-
-                                    {% endif %}
-
-                                </div>
-
-                            </div>
-
-                        </div>
-
-
-                        {% if admin.status %}
-
-                            <div class="admin-status">
-
-                                <i class="ph-fill ph-check-circle"></i>
-
-                                Active
-
-                            </div>
-
-                        {% else %}
-
-                            <div
-                                class="admin-status"
-                                style="background:#fee2e2;color:#b91c1c;"
-                            >
-
-                                <i class="ph-fill ph-x-circle"></i>
-
-                                Inactive
-
-                            </div>
-
-                        {% endif %}
-
-                    </div>
-
-                {% empty %}
-
-                    <div class="company-detail-item">
-
-                        <span class="company-detail-value muted">
-                            No company admin assigned.
-                        </span>
-
-                    </div>
-
-                {% endfor %}
-
-            </div>
-
-
-            <!-- =================================================
-                 ACTIONS
-            ================================================== -->
-
+            <!-- ACTIONS -->
             <div class="company-detail-actions">
-
                 <a
                     href="{% url 'company_list' %}"
                     class="company-btn company-btn-back"
                 >
-
                     <i class="ph ph-arrow-left"></i>
-
                     Back to Companies
-
                 </a>
 
-
                 {% if request.user.is_superuser %}
-
                     <a
                         href="{% url 'company_edit' company.pk %}"
                         class="company-btn company-btn-edit"
                     >
-
                         <i class="ph ph-pencil-simple"></i>
-
                         Edit Company
-
                     </a>
-
                 {% endif %}
-
             </div>
 
-
         </div>
-
     </div>
-
 </div>
-
 
 {% endblock %}

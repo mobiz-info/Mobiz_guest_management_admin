@@ -1,4 +1,3 @@
-
 {% extends 'base.html' %}
 
 {% block title %}{{ title }}{% endblock %}
@@ -11,17 +10,22 @@
 
 <style>
     .op-form-wrap {
-        max-width: 560px;
+        width: 100%;
+        max-width: 680px;
+        min-width: 0;
         margin: 0 auto;
         padding: 4px 0 18px;
+        box-sizing: border-box;
     }
 
     .op-form-card {
+        width: 100%;
         background: #ffffff;
         border: 1px solid #e2e8f0;
         border-radius: 14px;
         overflow: hidden;
         box-shadow: 0 6px 22px rgba(15, 23, 42, 0.06);
+        box-sizing: border-box;
     }
 
     .op-form-title {
@@ -48,11 +52,16 @@
     }
 
     .op-form-body {
-        padding: 20px;
+        width: 100%;
+        padding: 22px 24px;
+        box-sizing: border-box;
     }
 
     .op-field {
-        margin-bottom: 15px;
+        width: 100%;
+        min-width: 0;
+        margin-bottom: 17px;
+        box-sizing: border-box;
     }
 
     .op-field label:not(.op-check) {
@@ -70,6 +79,8 @@
 
     .op-input-wrap {
         position: relative;
+        width: 100%;
+        min-width: 0;
     }
 
     .op-input-icon {
@@ -85,8 +96,9 @@
     .op-field input:not([type="checkbox"]),
     .op-field select,
     .op-field textarea {
+        display: block;
         width: 100%;
-        box-sizing: border-box;
+        min-width: 0;
         min-height: 39px;
         padding: 9px 12px;
         border: 1px solid #dbe2ee;
@@ -95,6 +107,7 @@
         color: #0f172a;
         font-family: inherit;
         font-size: 12px;
+        box-sizing: border-box;
         transition: border-color 0.2s, box-shadow 0.2s;
     }
 
@@ -133,17 +146,20 @@
         align-items: center;
         justify-content: space-between;
         gap: 12px;
+        width: 100%;
         padding: 11px 13px;
         border: 1px solid #e2e8f0;
         border-radius: 9px;
         background: #f8fafc;
         cursor: pointer;
+        box-sizing: border-box;
     }
 
     .op-check-content {
         display: flex;
         align-items: center;
         gap: 10px;
+        min-width: 0;
     }
 
     .op-check-icon {
@@ -156,6 +172,7 @@
         background: #e0e7ff;
         color: #4338ca;
         font-size: 17px;
+        flex-shrink: 0;
     }
 
     .op-check-text strong {
@@ -200,7 +217,8 @@
         display: flex;
         justify-content: flex-end;
         align-items: center;
-        gap: 9px;
+        gap: 10px;
+        flex-wrap: wrap;
         margin-top: 19px;
         padding-top: 16px;
         border-top: 1px solid #e2e8f0;
@@ -220,6 +238,7 @@
         font-weight: 700;
         text-decoration: none;
         cursor: pointer;
+        box-sizing: border-box;
         transition: all 0.2s ease;
     }
 
@@ -249,6 +268,143 @@
         transform: translateY(-1px);
     }
 
+    /* Shared compact form sizing */
+
+    .content-area [class*="-form-wrap"] {
+        width: 100%;
+        max-width: 720px;
+        min-width: 0;
+        margin-left: auto;
+        margin-right: auto;
+        box-sizing: border-box;
+    }
+
+    .content-area [class*="-form-card"] {
+        border-radius: 12px;
+        box-shadow: 0 6px 22px rgba(15, 23, 42, 0.06);
+    }
+
+    .content-area [class*="-form-title"] {
+        padding: 13px 17px;
+        font-size: 14px;
+    }
+
+    .content-area [class*="-form-body"] {
+        padding: 17px;
+    }
+
+    .content-area [class*="-field"] {
+        margin-bottom: 12px;
+    }
+
+    .content-area [class*="-field"] input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+    .content-area [class*="-field"] select,
+    .content-area [class*="-field"] textarea,
+    .content-area .tenant-field input:not([type="checkbox"]),
+    .content-area .tenant-field select,
+    .content-area .tenant-field textarea {
+        min-height: 37px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        font-size: 12px;
+        box-sizing: border-box;
+    }
+
+    .content-area [class*="-field"] textarea {
+        min-height: 62px;
+    }
+
+    .content-area [class*="-actions"] {
+        margin-top: 15px;
+        padding-top: 13px;
+        gap: 8px;
+    }
+
+    .content-area [class*="-actions"] a,
+    .content-area [class*="-actions"] button {
+        min-height: 36px;
+        padding: 0 13px;
+        border-radius: 8px;
+        font-size: 11px;
+    }
+
+    .content-area [class*="-save"] {
+        background: linear-gradient(135deg, #6366f1, #4f46e5);
+        border-color: #4f46e5;
+        color: #ffffff;
+    }
+
+    .content-area [class*="-save"]:hover {
+        background: #4338ca;
+    }
+
+    .content-area .tenant-form-wrap {
+        max-width: 760px;
+    }
+
+    .content-area .tenant-grid {
+        gap: 11px 14px;
+    }
+
+    .content-area .unit-check-grid {
+        gap: 7px;
+    }
+
+    .content-area .unit-option {
+        padding: 9px;
+        border-radius: 8px;
+    }
+
+    /* Form alignment improvements */
+
+    .content-area .op-form-wrap {
+        width: 100%;
+        max-width: 680px;
+        margin-left: auto;
+        margin-right: auto;
+        box-sizing: border-box;
+    }
+
+    .content-area .op-form-card {
+        width: 100%;
+        box-sizing: border-box;
+    }
+
+    .content-area .op-form-body {
+        width: 100%;
+        padding: 22px 24px;
+        box-sizing: border-box;
+    }
+
+    .content-area .op-field {
+        width: 100%;
+        min-width: 0;
+        margin-bottom: 17px;
+        box-sizing: border-box;
+    }
+
+    .content-area .op-field input:not([type="checkbox"]),
+    .content-area .op-field select,
+    .content-area .op-field textarea {
+        display: block;
+        width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+    }
+
+    .content-area .op-check {
+        width: 100%;
+        box-sizing: border-box;
+    }
+
+    .content-area .op-actions {
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+
     @media (max-width: 600px) {
         .op-form-wrap {
             max-width: 100%;
@@ -256,7 +412,7 @@
         }
 
         .op-form-body {
-            padding: 15px;
+            padding: 14px;
         }
 
         .op-form-title {
@@ -265,6 +421,7 @@
 
         .op-actions {
             flex-direction: column-reverse;
+            align-items: stretch;
         }
 
         .op-actions a,
@@ -272,48 +429,15 @@
             width: 100%;
             box-sizing: border-box;
         }
+
+        .content-area .op-form-wrap {
+            max-width: 100%;
+        }
+
+        .content-area .op-form-body {
+            padding: 13px;
+        }
     }
-
-
-/* Shared compact premium form sizing for Operations templates */
-.content-area [class*="-form-wrap"] { width:100%; max-width:720px !important; min-width:0; margin-left:auto !important; margin-right:auto !important; }
-.content-area [class*="-form-card"] { border-radius:12px !important; box-shadow:0 6px 22px rgba(15,23,42,.06) !important; }
-.content-area [class*="-form-title"] { padding:13px 17px !important; font-size:14px !important; }
-.content-area [class*="-form-body"] { padding:17px !important; }
-.content-area [class*="-field"] { margin-bottom:12px !important; }
-.content-area [class*="-field"] input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
-.content-area [class*="-field"] select,
-.content-area [class*="-field"] textarea,
-.content-area .tenant-field input:not([type="checkbox"]),
-.content-area .tenant-field select,
-.content-area .tenant-field textarea {
-    min-height:37px; padding:8px 10px; border-radius:8px; font-size:12px;
-}
-.content-area [class*="-field"] textarea { min-height:62px; }
-.content-area [class*="-actions"] { margin-top:15px !important; padding-top:13px !important; gap:8px !important; }
-.content-area [class*="-actions"] a,
-.content-area [class*="-actions"] button { min-height:36px !important; padding:0 13px !important; border-radius:8px !important; font-size:11px !important; }
-.content-area [class*="-save"] { background:linear-gradient(135deg,#6366f1,#4f46e5) !important; border-color:#4f46e5 !important; color:#fff !important; }
-.content-area [class*="-save"]:hover { background:#4338ca !important; }
-.content-area .tenant-form-wrap { max-width:760px !important; }
-.content-area .tenant-grid { gap:11px 14px !important; }
-.content-area .unit-check-grid { gap:7px !important; }
-.content-area .unit-option { padding:9px !important; border-radius:8px !important; }
-@media(max-width:600px) {
-    .content-area [class*="-form-body"] { padding:13px !important; }
-    .content-area [class*="-form-wrap"] { max-width:100% !important; }
-}
-
-
-/* Form alignment improvements */
-.op-form-wrap { width:100%; max-width:680px; box-sizing:border-box; }
-.op-form-card { width:100%; }
-.op-form-body { padding:22px 24px; }
-.op-field { width:100%; min-width:0; margin-bottom:17px; }
-.op-field input:not([type="checkbox"]), .op-field select, .op-field textarea { display:block; width:100%; box-sizing:border-box; }
-.op-check { width:100%; box-sizing:border-box; }
-.op-actions { display:flex; justify-content:flex-end; align-items:center; gap:10px; flex-wrap:wrap; }
-@media(max-width:600px){ .op-form-body{padding:14px;} .op-actions{flex-direction:column-reverse;align-items:stretch;} .op-actions a,.op-actions button{width:100%;box-sizing:border-box;} }
 </style>
 
 <div class="op-form-wrap">
@@ -323,6 +447,7 @@
             <span class="op-title-icon">
                 <i class="ph ph-map-pin"></i>
             </span>
+
             <span>{{ title }}</span>
         </div>
 
@@ -340,6 +465,7 @@
                 {% endif %}
 
                 {% if request.user.is_superuser %}
+
                     <div class="op-field">
                         <label for="id_company">
                             Company / Client
@@ -367,7 +493,9 @@
                             <div class="op-error">{{ error }}</div>
                         {% endfor %}
                     </div>
+
                 {% else %}
+
                     <div class="op-field">
                         <label for="id_company_display">
                             Company / Client
@@ -375,6 +503,7 @@
 
                         <div class="op-input-wrap">
                             <i class="ph ph-buildings op-input-icon"></i>
+
                             <input
                                 type="text"
                                 id="id_company_display"
@@ -383,6 +512,7 @@
                             >
                         </div>
                     </div>
+
                 {% endif %}
 
                 <div class="op-field">
@@ -393,6 +523,7 @@
 
                     <div class="op-input-wrap">
                         <i class="ph ph-map-pin op-input-icon"></i>
+
                         <input
                             type="text"
                             name="name"
@@ -435,6 +566,7 @@
 
                     <div class="op-input-wrap">
                         <i class="ph ph-navigation-arrow op-input-icon"></i>
+
                         <input
                             type="text"
                             name="location"
@@ -453,6 +585,7 @@
 
                 <div class="op-field">
                     <label class="op-check" for="id_status">
+
                         <span class="op-check-content">
                             <span class="op-check-icon">
                                 <i class="ph ph-check-circle"></i>
@@ -470,10 +603,12 @@
                             id="id_status"
                             {% if values.status == True or values.status == 'True' or values.status == 'on' %}checked{% endif %}
                         >
+
                     </label>
                 </div>
 
                 <div class="op-actions">
+
                     <a
                         class="op-cancel"
                         href="{% url 'work_site_list' %}"
@@ -491,6 +626,7 @@
                             Save Work Site
                         {% endif %}
                     </button>
+
                 </div>
 
             </form>

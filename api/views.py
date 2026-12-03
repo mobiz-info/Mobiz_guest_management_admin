@@ -24,6 +24,7 @@ from core.models import (
 )
 from operations.models import (
     CompanyStaff,
+    BuildingStaff,
     Unit,
     Tenant,
     TenantUnitAllocation,
@@ -65,6 +66,7 @@ from api.permissions import (
     IsTenantSecurityAuthorized,
     get_active_unit,
     get_active_tenant,
+    get_active_building_staff,
 )
 from api.utils import (
     api_response,
@@ -136,6 +138,7 @@ def _authenticate_and_create_token(username, password, expected_role=None):
     - householder (Unit account)
     - tenant
     - company_staff
+    - security (BuildingStaff assigned to a Building)
     """
     if '@' in username:
         matching = User.objects.filter(username__iexact=username).values_list('username', flat=True).first()
@@ -177,14 +180,22 @@ def _authenticate_and_create_token(username, password, expected_role=None):
                 company_id = tenant.unit.company_id
                 building_id = tenant.unit.building_id
             else:
-                # Check Company Staff
-                staff = CompanyStaff.objects.select_related('company').filter(
-                    user=user, status=True, company__status=True
-                ).first()
-                if staff:
-                    role = 'company_staff'
-                    role_name = 'Company Admin'
-                    company_id = staff.company_id
+                # Check Security account assigned to a Building.
+                building_staff = get_active_building_staff(user)
+                if building_staff:
+                    role = 'security'
+                    role_name = 'Security'
+                    building_id = building_staff.building_id
+                    company_id = building_staff.building.company_id
+                else:
+                    # Check Company Staff
+                    staff = CompanyStaff.objects.select_related('company').filter(
+                        user=user, status=True, company__status=True
+                    ).first()
+                    if staff:
+                        role = 'company_staff'
+                        role_name = 'Company Admin'
+                        company_id = staff.company_id
 
     if not role:
         return None, "Your account is not authorized or has no active profile.", status.HTTP_403_FORBIDDEN
@@ -228,6 +239,17 @@ def _authenticate_and_create_token(username, password, expected_role=None):
             'full_name': tenant.full_name,
             'mobile_number': tenant.mobile_number,
             'must_change_password': tenant.must_change_password,
+        }
+
+    if role == 'security':
+        user_data['security'] = {
+            'id': building_staff.id,
+            'staff_name': building_staff.staff_name,
+            'designation': building_staff.designation,
+            'mobile': building_staff.mobile,
+            'email': building_staff.email,
+            'building_id': building_staff.building_id,
+            'building_name': building_staff.building.name,
         }
 
     return {
@@ -305,6 +327,30 @@ class TenantLoginAPIView(APIView):
         return api_response(success=True, message="Tenant login successful.", data=data)
 
 
+class SecurityLoginAPIView(APIView):
+    """Dedicated login endpoint for Security accounts assigned to a Building."""
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        serializer = LoginInputSerializer(data=request.data)
+        if not serializer.is_valid():
+            return api_response(
+                success=False, message="Invalid credentials format.",
+                errors=serializer.errors, status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        data, err, err_code = _authenticate_and_create_token(
+            serializer.validated_data['username'],
+            serializer.validated_data['password'],
+            expected_role='security',
+        )
+        if err:
+            return api_response(
+                success=False, message=err, errors={"detail": [err]},
+                status_code=err_code,
+            )
+        return api_response(success=True, message="Security login successful.", data=data)
+
+
 class MeAPIView(APIView):
     """Generic current user profile API."""
     permission_classes = [permissions.IsAuthenticated]
@@ -314,23 +360,68 @@ class MeAPIView(APIView):
         role = 'superadmin' if user.is_superuser else 'user'
         unit = get_active_unit(user)
         tenant = get_active_tenant(user)
+        building_staff = get_active_building_staff(user)
+        company_staff = CompanyStaff.objects.select_related('company').filter(
+            user=user, status=True, company__status=True
+        ).first()
+
         if unit:
             role = 'householder'
         elif tenant:
             role = 'tenant'
+        elif building_staff:
+            role = 'security'
+        elif company_staff:
+            role = 'company_staff'
+
+        profile_data = {
+            'id': user.id, 'username': user.username, 'email': user.email,
+            'first_name': user.first_name, 'last_name': user.last_name, 'role': role,
+        }
+        if building_staff:
+            profile_data['security'] = {
+                'id': building_staff.id,
+                'staff_name': building_staff.staff_name,
+                'designation': building_staff.designation,
+                'mobile': building_staff.mobile,
+                'email': building_staff.email,
+                'building_id': building_staff.building_id,
+                'building_name': building_staff.building.name,
+            }
 
         return api_response(
-            success=True,
-            message="User profile retrieved.",
-            data={
-                'id': user.id,
-                'username': user.username,
-                'email': user.email,
-                'first_name': user.first_name,
-                'last_name': user.last_name,
-                'role': role,
-            }
+            success=True, message="User profile retrieved.", data=profile_data
         )
+
+
+class SecurityMeAPIView(APIView):
+    """Retrieve the logged-in Security profile and assigned Building."""
+    permission_classes = [IsTenantSecurityAuthorized]
+
+    def get(self, request):
+        building_staff = getattr(request, 'building_staff', None) or get_active_building_staff(request.user)
+        if not building_staff:
+            return api_response(
+                success=False,
+                message="This account is not a Building Security account.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+        data = {
+            'user_id': request.user.id,
+            'username': request.user.username,
+            'email': request.user.email,
+            'security_id': building_staff.id,
+            'staff_name': building_staff.staff_name,
+            'designation': building_staff.designation,
+            'mobile': building_staff.mobile,
+            'building_id': building_staff.building_id,
+            'building_name': building_staff.building.name,
+            'company_id': building_staff.building.company_id,
+            'company_name': building_staff.building.company.name,
+            'work_site_id': building_staff.building.work_site_id,
+            'work_site_name': building_staff.building.work_site.name,
+        }
+        return api_response(success=True, message="Security profile retrieved.", data=data)
 
 
 class HouseholderMeAPIView(APIView):
@@ -1242,14 +1333,14 @@ class TenantProfileUpdateAPIView(APIView):
 
 
 # =========================================================
-# SECURITY SERVICES (REUSING TENANT ACCOUNT)
+# SECURITY SERVICES (BUILDING SECURITY ACCOUNT; TENANT BACKWARD COMPATIBILITY)
 # =========================================================
 
 def _get_security_authorized_visit(request, lookup_field, lookup_value):
     """
     Scopes security operations:
-    Tenant can perform security operations only for currently allocated units.
-    Superuser can access all.
+    BuildingStaff can operate only within their assigned Building.
+    Tenant legacy access remains limited to allocated Units. Superuser can access all.
     """
     kwargs = {lookup_field: lookup_value}
     visit = GuestVisit.objects.select_related(
@@ -1260,6 +1351,12 @@ def _get_security_authorized_visit(request, lookup_field, lookup_value):
         return None, "Guest visit not found."
 
     if request.user.is_superuser:
+        return visit, None
+
+    building_staff = getattr(request, 'building_staff', None) or get_active_building_staff(request.user)
+    if building_staff:
+        if visit.unit.building_id != building_staff.building_id:
+            return None, "You do not have security authority for this Building."
         return visit, None
 
     tenant = getattr(request, 'tenant', None) or get_active_tenant(request.user)
@@ -1711,6 +1808,7 @@ class SecurityActiveVisitorsAPIView(APIView):
     permission_classes = [IsTenantSecurityAuthorized]
 
     def get(self, request):
+        building_staff = getattr(request, 'building_staff', None) or get_active_building_staff(request.user)
         tenant = getattr(request, 'tenant', None) or get_active_tenant(request.user)
 
         qs = GuestVisit.objects.filter(
@@ -1721,14 +1819,18 @@ class SecurityActiveVisitorsAPIView(APIView):
             'tenant', 'unit', 'unit__building', 'purpose_of_visit'
         ).prefetch_related('accompanying_people', 'tag_issues').order_by('-checked_in_at')
 
-        if not request.user.is_superuser and tenant:
-            allocated_building_ids = tenant.unit_allocations.filter(
-                released_at__isnull=True, unit__status=True
-            ).values_list('unit__building_id', flat=True).distinct()
-
-            qs = qs.filter(
-                Q(unit__building_id__in=allocated_building_ids) | Q(tenant=tenant)
-            ).distinct()
+        if not request.user.is_superuser:
+            if building_staff:
+                qs = qs.filter(unit__building_id=building_staff.building_id)
+            elif tenant:
+                allocated_unit_ids = tenant.unit_allocations.filter(
+                    released_at__isnull=True,
+                    unit__status=True,
+                    unit__building__status=True,
+                    unit__company__status=True,
+                    unit__work_site__status=True,
+                ).values_list('unit_id', flat=True)
+                qs = qs.filter(unit_id__in=allocated_unit_ids)
 
         serializer = GuestVisitDetailSerializer(qs, many=True, context={'request': request})
         return api_response(success=True, message="Active visitors retrieved.", data=serializer.data)
@@ -1739,20 +1841,25 @@ class SecurityVisitorHistoryAPIView(APIView):
     permission_classes = [IsTenantSecurityAuthorized]
 
     def get(self, request):
+        building_staff = getattr(request, 'building_staff', None) or get_active_building_staff(request.user)
         tenant = getattr(request, 'tenant', None) or get_active_tenant(request.user)
 
         qs = GuestVisit.objects.select_related(
             'tenant', 'unit', 'unit__building', 'purpose_of_visit'
         ).prefetch_related('accompanying_people').order_by('-visit_date', '-created_at')
 
-        if not request.user.is_superuser and tenant:
-            allocated_building_ids = tenant.unit_allocations.filter(
-                released_at__isnull=True, unit__status=True
-            ).values_list('unit__building_id', flat=True).distinct()
-
-            qs = qs.filter(
-                Q(unit__building_id__in=allocated_building_ids) | Q(tenant=tenant)
-            ).distinct()
+        if not request.user.is_superuser:
+            if building_staff:
+                qs = qs.filter(unit__building_id=building_staff.building_id)
+            elif tenant:
+                allocated_unit_ids = tenant.unit_allocations.filter(
+                    released_at__isnull=True,
+                    unit__status=True,
+                    unit__building__status=True,
+                    unit__company__status=True,
+                    unit__work_site__status=True,
+                ).values_list('unit_id', flat=True)
+                qs = qs.filter(unit_id__in=allocated_unit_ids)
 
         search = request.query_params.get('search', '').strip()
         if search:
@@ -1828,7 +1935,7 @@ class OpenAPISchemaAPIView(APIView):
             "info": {
                 "title": "Mobiz Guest Management Mobile APIs",
                 "version": "1.0.0",
-                "description": "REST APIs for Householder Mobile Application and Tenant Mobile Application with Security Services.",
+                "description": "REST APIs for Householder, Tenant and Building Security Mobile Applications.",
             },
             "servers": [
                 {"url": request.build_absolute_uri('/api/'), "description": "Current Server"}
@@ -1850,6 +1957,20 @@ class OpenAPISchemaAPIView(APIView):
                         "summary": "Unified Login for all user types",
                         "security": [],
                         "responses": {"200": {"description": "JWT tokens and user profile"}}
+                    }
+                },
+                "/security/auth/login/": {
+                    "post": {
+                        "tags": ["Security Auth"],
+                        "summary": "Building Security Login",
+                        "security": [],
+                        "responses": {"200": {"description": "Security JWT and assigned Building details"}}
+                    }
+                },
+                "/security/auth/me/": {
+                    "get": {
+                        "tags": ["Security Auth"],
+                        "summary": "Retrieve logged-in Security profile and assigned Building"
                     }
                 },
                 "/householder/auth/login/": {

@@ -15,6 +15,7 @@ from core.models import (
 )
 from operations.models import (
     Company,
+    BuildingStaff,
     WorkSite,
     Building,
     Floor,
@@ -189,6 +190,40 @@ class MobizAPITests(MobizAPIBaseTestCase):
 
     def test_householder_cannot_login_at_tenant_endpoint(self):
         resp = self.client.post('/api/tenant/auth/login/', {'username': 'unit101', 'password': 'Password123!'})
+        self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(resp.data['success'])
+
+
+    def test_security_login_and_profile(self):
+        security_user = User.objects.create_user(
+            username="security_alpha", password="Password123!",
+            email="security@alpha.com",
+        )
+        BuildingStaff.objects.create(
+            building=self.building, user=security_user,
+            staff_name="Alpha Security", designation="Security Officer",
+            mobile="9876501234", email="security@alpha.com", status=True,
+        )
+        resp = self.client.post(
+            '/api/security/auth/login/',
+            {'username': 'security_alpha', 'password': 'Password123!'},
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(resp.data['success'])
+        self.assertEqual(resp.data['data']['user']['role'], 'security')
+        self.assertEqual(resp.data['data']['user']['security']['building_id'], self.building.id)
+
+        token = resp.data['data']['access']
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+        profile = self.client.get('/api/security/auth/me/')
+        self.assertEqual(profile.status_code, status.HTTP_200_OK)
+        self.assertEqual(profile.data['data']['building_name'], self.building.name)
+
+    def test_security_login_rejects_non_security_user(self):
+        resp = self.client.post(
+            '/api/security/auth/login/',
+            {'username': 'tenant_john', 'password': 'Password123!'},
+        )
         self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
         self.assertFalse(resp.data['success'])
 

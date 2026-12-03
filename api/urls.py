@@ -16,6 +16,8 @@ from api.views import (
     UnifiedLoginAPIView,
     HouseholderLoginAPIView,
     TenantLoginAPIView,
+    SecurityLoginAPIView,
+    SecurityMeAPIView,
     MeAPIView,
     HouseholderMeAPIView,
     TenantMeAPIView,
@@ -110,6 +112,8 @@ urlpatterns = [
 
     # Tenant Mobile Application APIs
     path('tenant/auth/login/', TenantLoginAPIView.as_view(), name='api_tenant_login'),
+    path('security/auth/login/', SecurityLoginAPIView.as_view(), name='api_security_login'),
+    path('security/auth/me/', SecurityMeAPIView.as_view(), name='api_security_me'),
     path('tenant/auth/me/', TenantMeAPIView.as_view(), name='api_tenant_me'),
     path('tenant/profile/', TenantProfileUpdateAPIView.as_view(), name='api_tenant_profile'),
     path('tenant/units/', TenantUnitsAPIView.as_view(), name='api_tenant_units'),
@@ -131,7 +135,7 @@ urlpatterns = [
     path('tenant/notifications/<int:pk>/read/', NotificationMarkReadAPIView.as_view(), name='api_tenant_notification_mark_read'),
     path('tenant/notifications/mark-all-read/', NotificationMarkAllReadAPIView.as_view(), name='api_tenant_notifications_mark_all_read'),
 
-    # Security Services (Reusing Tenant Account)
+    # Security Services (BuildingStaff account; legacy Tenant access retained)
     path('security/verify/', SecurityVerifyGatePassAPIView.as_view(), name='api_security_verify'),
     path('security/check-in/', SecurityCheckInAPIView.as_view(), name='api_security_check_in'),
     path('security/check-out/', SecurityCheckOutAPIView.as_view(), name='api_security_check_out'),

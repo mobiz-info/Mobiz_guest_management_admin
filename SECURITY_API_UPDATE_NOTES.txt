@@ -1,0 +1,28 @@
+SECURITY API UPDATE
+
+Updated files:
+- api/permissions.py
+- api/views.py
+- api/urls.py
+- api/tests.py
+
+Security login:
+POST /api/security/auth/login/
+JSON: {"username": "<building security username>", "password": "<password>"}
+
+Security profile:
+GET /api/security/auth/me/
+Header: Authorization: Bearer <access_token>
+
+The Security JWT includes role=security and building_id.
+Security API endpoints are restricted to the Building assigned to the BuildingStaff account.
+Existing Tenant access to the legacy security endpoints is retained for backward compatibility.
+The unified /api/auth/login/ endpoint also recognizes active BuildingStaff accounts.
+
+No database file or .git directory is included in this archive.
+Keep your existing local db.sqlite3 and existing .git folder unchanged.
+Copy/extract the project source over your current project only after keeping a backup.
+
+Validation:
+Python syntax compilation passed for all four changed Python files.
+Django API tests could not be executed in this environment because Django is not installed here.

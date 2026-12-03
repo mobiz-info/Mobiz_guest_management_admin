@@ -122,6 +122,10 @@ from operations.views import (
     tenant_staff_member_create,
     tenant_staff_member_edit,
     tenant_staff_member_delete,
+    security_staff_member_delete,
+    security_staff_member_edit,
+    security_staff_member_create,
+    security_staff_member_list,
 
     # Guest / Visitor and Gate Pass
     guest_visit_list,
@@ -533,7 +537,6 @@ urlpatterns = [
         name='building_delete'
     ),
 
-
     # ========================================================
     # FLOOR CRUD
     # ========================================================
@@ -661,6 +664,10 @@ urlpatterns = [
     path('my-family/<int:pk>/delete/', tenant_family_member_delete, name='my_family_member_delete'),
 
     # Tenant staff / household worker records
+    path('security/staff-records/', security_staff_member_list, name='security_staff_member_list'),
+    path('security/staff-records/create/', security_staff_member_create, name='security_staff_member_create'),
+    path('security/staff-records/<int:pk>/edit/', security_staff_member_edit, name='security_staff_member_edit'),
+    path('security/staff-records/<int:pk>/delete/', security_staff_member_delete, name='security_staff_member_delete'),
     path('tenants/<int:tenant_pk>/staff-members/', tenant_staff_member_list, name='tenant_staff_member_list'),
     path('tenants/<int:tenant_pk>/staff-members/create/', tenant_staff_member_create, name='tenant_staff_member_create'),
     path('tenants/<int:tenant_pk>/staff-members/<int:pk>/edit/', tenant_staff_member_edit, name='tenant_staff_member_edit'),

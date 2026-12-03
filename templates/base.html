@@ -572,6 +572,20 @@
             }
         }
 
+
+        /* GLOBAL REQUIRED FIELD MARKERS — consistent across all modules */
+        .required,
+        .required-mark,
+        .required-star,
+        .req,
+        .op-required {
+            color: #dc2626 !important;
+            font-size: 10px !important;
+            font-weight: 700 !important;
+            line-height: 1 !important;
+            vertical-align: super;
+        }
+
     </style>
 
     {% block extra_css %}{% endblock %}
@@ -600,8 +614,8 @@
             {% if request.user.is_superuser %}
                 <div class="logo-subtitle">Super Admin</div>
             
-            {% elif request.user.unit_profile %}
-                <div class="logo-subtitle">Unit User</div>
+            {% elif request.user.building_staff %}
+                <div class="logo-subtitle">Security</div>
             {% elif request.user.tenant_profile %}
                 <div class="logo-subtitle">Tenant</div>
             {% else %}
@@ -612,19 +626,6 @@
     </div>
 
     <div class="sidebar-content">
-
-        <!-- COMMON DOCUMENTS -->
-        {% if not request.user.tenant_profile and not request.user.unit_profile and not request.user.is_superuser %}
-        <a
-            href="{% url 'hold_document_list' %}"
-            class="nav-item {% if 'hold_document' in request.resolver_match.url_name %}active{% endif %}"
-        >
-            <div class="nav-item-left">
-                <i class="ph ph-package"></i>
-                Hold Documents
-            </div>
-        </a>
-        {% endif %}
 
         <!-- SUPER ADMIN MENU -->
 
@@ -831,9 +832,6 @@
                 {% elif request.user.tenant_profile %}
                     <a href="{% url 'report_detail' 'guest-visit' %}" class="{% if report_type == 'guest-visit' %}active{% endif %}"><i class="ph ph-users-three"></i> Guest Visit Report</a>
                     <a href="{% url 'report_detail' 'visit-duration' %}" class="{% if report_type == 'visit-duration' %}active{% endif %}"><i class="ph ph-clock"></i> Visit Duration Report</a>
-                    <a href="{% url 'report_detail' 'id-card-issue' %}" class="{% if report_type == 'id-card-issue' %}active{% endif %}"><i class="ph ph-identification-card"></i> ID Card Issue Report</a>
-                    <a href="{% url 'report_detail' 'id-card-return' %}" class="{% if report_type == 'id-card-return' %}active{% endif %}"><i class="ph ph-arrow-counter-clockwise"></i> ID Card Return Report</a>
-                    <a href="{% url 'report_detail' 'active-id-tags' %}" class="{% if report_type == 'active-id-tags' %}active{% endif %}"><i class="ph ph-tag"></i> Active ID Tags Report</a>
                 {% endif %}
             </div>
 
@@ -866,43 +864,50 @@
             </a>
 
             <a
-                href="{% url 'my_staff_members' %}"
-                class="nav-item {% if 'staff_member' in request.resolver_match.url_name or request.resolver_match.url_name == 'my_staff_members' %}active{% endif %}"
+                href="{% url 'guest_visit_create' %}"
+                class="nav-item {% if request.resolver_match.url_name == 'guest_visit_create' %}active{% endif %}"
             >
                 <div class="nav-item-left">
-                    <i class="ph ph-identification-card"></i>
-                    Staff
-                </div>
-            </a>
-
-            <a
-                href="{% url 'hold_document_list' %}"
-                class="nav-item {% if 'hold_document' in request.resolver_match.url_name %}active{% endif %}"
-            >
-                <div class="nav-item-left">
-                    <i class="ph ph-package"></i>
-                    Hold Documents
+                    <i class="ph ph-user-plus"></i>
+                    Advance Guest Visit
                 </div>
             </a>
 
             <a
                 href="{% url 'guest_visit_list' %}"
-                class="nav-item {% if 'guest_visit' in request.resolver_match.url_name %}active{% endif %}"
+                class="nav-item {% if request.resolver_match.url_name == 'guest_visit_list' %}active{% endif %}"
             >
                 <div class="nav-item-left">
                     <i class="ph ph-users-three"></i>
-                    Guest Visit
+                    My Guest Visits
                 </div>
             </a>
 
+        {% endif %}
+
+        <!-- BUILDING SECURITY MENU -->
+        {% if request.user.is_authenticated and not request.user.is_superuser and request.user.building_staff and not request.user.company_staff %}
+            <div class="nav-section-title">SECURITY</div>
+            <a href="{% url 'dashboard' %}" class="nav-item {% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}">
+                <div class="nav-item-left"><i class="ph ph-house"></i> Dashboard</div>
+            </a>
+            <a href="{% url 'guest_visit_list' %}" class="nav-item {% if request.resolver_match.url_name == 'guest_visit_list' %}active{% endif %}">
+                <div class="nav-item-left"><i class="ph ph-users-three"></i> Guest Visits</div>
+            </a>
+            <a href="{% url 'guest_visit_create' %}" class="nav-item {% if request.resolver_match.url_name == 'guest_visit_create' %}active{% endif %}">
+                <div class="nav-item-left"><i class="ph ph-user-plus"></i> Register Walk-in Guest</div>
+            </a>
+            <a href="{% url 'hold_document_list' %}" class="nav-item {% if 'hold_document' in request.resolver_match.url_name %}active{% endif %}">
+                <div class="nav-item-left"><i class="ph ph-package"></i> Hold Documents</div>
+            </a>
+            <a href="{% url 'security_staff_member_list' %}" class="nav-item {% if request.resolver_match.url_name == 'security_staff_member_list' or request.resolver_match.url_name == 'security_staff_member_create' or request.resolver_match.url_name == 'security_staff_member_edit' %}active{% endif %}">
+                <div class="nav-item-left"><i class="ph ph-identification-card"></i> Staff List</div>
+            </a>
+
             <div class="nav-item dropdown-toggle {% if request.resolver_match.url_name == 'reports_home' or request.resolver_match.url_name == 'report_detail' %}active{% endif %}">
-                <div class="nav-item-left">
-                    <i class="ph ph-chart-bar"></i>
-                    Reports
-                </div>
+                <div class="nav-item-left"><i class="ph ph-chart-bar"></i> Reports</div>
                 <i class="ph-bold ph-caret-right nav-right-icon"></i>
             </div>
-
             <div class="nav-submenu {% if request.resolver_match.url_name == 'reports_home' or request.resolver_match.url_name == 'report_detail' %}open{% endif %}">
                 <a href="{% url 'report_detail' 'guest-visit' %}" class="{% if report_type == 'guest-visit' %}active{% endif %}">
                     <i class="ph ph-users-three"></i> Guest Visit Report
@@ -910,62 +915,31 @@
                 <a href="{% url 'report_detail' 'visit-duration' %}" class="{% if report_type == 'visit-duration' %}active{% endif %}">
                     <i class="ph ph-clock"></i> Visit Duration Report
                 </a>
-                <a href="{% url 'report_detail' 'id-card-report' %}" class="{% if report_type == 'id-card-report' %}active{% endif %}">
-                    <i class="ph ph-identification-card"></i> ID Issue / Return Report
+                <a href="{% url 'report_detail' 'dynamic-id' %}" class="{% if report_type == 'dynamic-id' %}active{% endif %}">
+                    <i class="ph ph-identification-card"></i> NFC / Dynamic ID Report
+                </a>
+                <a href="{% url 'report_detail' 'id-card-issue' %}" class="{% if report_type == 'id-card-issue' %}active{% endif %}">
+                    <i class="ph ph-identification-card"></i> ID Card Issue Report
+                </a>
+                <a href="{% url 'report_detail' 'id-card-return' %}" class="{% if report_type == 'id-card-return' %}active{% endif %}">
+                    <i class="ph ph-arrow-counter-clockwise"></i> ID Card Return Report
                 </a>
                 <a href="{% url 'report_detail' 'active-id-tags' %}" class="{% if report_type == 'active-id-tags' %}active{% endif %}">
                     <i class="ph ph-tag"></i> Active ID Tags Report
                 </a>
-                <a href="{% url 'report_detail' 'family-members' %}" class="{% if report_type == 'family-members' %}active{% endif %}">
-                    <i class="ph ph-users"></i> Family Members Report
-                </a>
                 <a href="{% url 'report_detail' 'staff-report' %}" class="{% if report_type == 'staff-report' %}active{% endif %}">
-                    <i class="ph ph-identification-badge"></i> Staff Report
+                    <i class="ph ph-user"></i> Staff Details Report
+                </a>
+                <a href="{% url 'report_detail' 'hold-document-summary' %}" class="{% if report_type == 'hold-document-summary' %}active{% endif %}">
+                    <i class="ph ph-package"></i> Document Hold Report
                 </a>
             </div>
 
         {% endif %}
 
-        <!-- UNIT SELF-SERVICE MENU -->
-        {% if request.user.is_authenticated and not request.user.is_superuser and request.user.unit_profile %}
-            <div class="nav-section-title">UNIT</div>
-
-            <a href="{% url 'dashboard' %}"
-               class="nav-item {% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}">
-                <div class="nav-item-left">
-                    <i class="ph ph-house"></i>
-                    Dashboard
-                </div>
-            </a>
-
-            <a href="{% url 'guest_visit_create' %}"
-               class="nav-item {% if request.resolver_match.url_name == 'guest_visit_create' %}active{% endif %}">
-                <div class="nav-item-left">
-                    <i class="ph ph-user-plus"></i>
-                    Advance Guest Visit
-                </div>
-            </a>
-
-            <a href="{% url 'guest_visit_list' %}"
-               class="nav-item {% if request.resolver_match.url_name == 'guest_visit_list' %}active{% endif %}">
-                <div class="nav-item-left">
-                    <i class="ph ph-users"></i>
-                    Walk-in Requests / Guest Visits
-                </div>
-            </a>
-
-            <a href="{% url 'guest_visit_list' %}?status=approved"
-               class="nav-item">
-                <div class="nav-item-left">
-                    <i class="ph ph-identification-card"></i>
-                    Gate Passes
-                </div>
-            </a>
-        {% endif %}
-
         <!-- COMPANY ADMIN MENU -->
 
-        {% if request.user.is_authenticated and not request.user.is_superuser and not request.user.building_staff and not request.user.tenant_profile and not request.user.unit_profile %}
+        {% if request.user.is_authenticated and not request.user.is_superuser and not request.user.building_staff and not request.user.tenant_profile %}
 
             <div class="nav-section-title">MAIN</div>
             <a href="{% url 'dashboard' %}" class="nav-item {% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}">
@@ -1181,8 +1155,8 @@
                             <span style="opacity:0.7;font-size:11px;">(Super Admin)</span>
                         {% elif request.user.tenant_profile %}
                             <span style="opacity:0.7;font-size:11px;">(Tenant)</span>
-                        {% elif request.user.unit_profile %}
-                            <span style="opacity:0.7;font-size:11px;">(Unit)</span>
+                        {% elif request.user.building_staff %}
+                            <span style="opacity:0.7;font-size:11px;">(Security)</span>
                         {% else %}
 
                             <span style="opacity:0.7;font-size:11px;">
@@ -1250,7 +1224,7 @@
 
         <!-- COMPANY ADMIN QUICK ACTIONS -->
 
-        {% if request.user.is_authenticated and not request.user.is_superuser and not request.user.building_staff and not request.user.tenant_profile and not request.user.unit_profile and request.resolver_match.url_name == 'dashboard' %}
+        {% if request.user.is_authenticated and not request.user.is_superuser and not request.user.building_staff and not request.user.tenant_profile and request.resolver_match.url_name == 'dashboard' %}
 
             <div class="admin-actions">
 

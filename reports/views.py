@@ -6,7 +6,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.db.models import Prefetch, Q
 from django.http import Http404, HttpResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.utils import timezone
 
 from operations.models import (
@@ -438,16 +438,23 @@ COMPANY_REPORTS = {
         'Hold Document Report',
         'hold_document_summary',
     ),
+    'family-members': ('Family Members Report', 'family_members'),
+    'staff-report': ('Staff Details Report', 'staff_report'),
 }
 
-TENANT_REPORTS = {
+# Tenant users do not have a Reports section. Their dashboard contains
+# only their own operational modules (Family Members and Advance Visits).
+TENANT_REPORTS = {}
+
+SECURITY_REPORTS = {
     'guest-visit': ('Guest Visit Report', 'guest_visit'),
     'visit-duration': ('Visit Duration Report', 'visit_duration'),
+    'dynamic-id': ('NFC / Dynamic ID Report', 'dynamic_id'),
     'id-card-issue': ('ID Card Issue Report', 'id_card_issue'),
     'id-card-return': ('ID Card Return Report', 'id_card_return'),
     'active-id-tags': ('Active ID Tags Report', 'active_id_tags'),
-    'family-members': ('Family Members Report', 'family_members'),
-    'staff-report': ('Staff Report', 'staff_report'),
+    'staff-report': ('Staff Details Report', 'staff_report'),
+    'hold-document-summary': ('Document Hold Report', 'hold_document_summary'),
 }
 
 SUPERADMIN_REPORTS = {
@@ -478,6 +485,13 @@ def _available_reports(request):
     if request.user.is_superuser:
         return SUPERADMIN_REPORTS
 
+    if hasattr(request.user, 'building_staff'):
+        try:
+            if request.user.building_staff.status:
+                return SECURITY_REPORTS
+        except Exception:
+            pass
+
     if hasattr(request.user, 'company_staff'):
         try:
             if (
@@ -488,7 +502,8 @@ def _available_reports(request):
         except Exception:
             pass
 
-    return TENANT_REPORTS
+    # No report access is exposed to tenant accounts.
+    return {}
 
 
 def _parse_date(value):
@@ -1440,6 +1455,10 @@ def _superadmin_report(report_type, request=None):
 def reports_home(request):
     available = _available_reports(request)
 
+    # Tenant accounts have no Reports page; send them back to their dashboard.
+    if not available:
+        return redirect('dashboard')
+
     return render(
         request,
         'reports/home.html',
@@ -1451,6 +1470,10 @@ def reports_home(request):
             'is_superadmin': request.user.is_superuser,
             'is_company_admin': (
                 hasattr(request.user, 'company_staff')
+                and not request.user.is_superuser
+            ),
+            'is_security': (
+                hasattr(request.user, 'building_staff')
                 and not request.user.is_superuser
             ),
         },
@@ -1465,16 +1488,7 @@ def reports_home(request):
 def report_detail(request, report_type):
     available = _available_reports(request)
 
-    legacy_combined_report = (
-        report_type == 'id-card-report'
-        and not request.user.is_superuser
-        and not (
-            hasattr(request.user, 'company_staff')
-            and not request.user.is_superuser
-        )
-    )
-
-    if report_type not in available and not legacy_combined_report:
+    if report_type not in available:
         raise Http404
 
     title, _ = available.get(
@@ -1501,10 +1515,87 @@ def report_detail(request, report_type):
         and not request.user.is_superuser
         and report_type in COMPANY_REPORTS
     ):
-        headers, rows, company_status_choices = _company_report(
-            report_type,
-            request,
-        )
+        if report_type in ('family-members', 'staff-report'):
+            if report_type == 'family-members':
+                qs = TenantFamilyMember.objects.filter(
+                    Q(unit__company=obj)
+                    | Q(tenant__unit__company=obj)
+                    | Q(
+                        tenant__unit_allocations__unit__company=obj,
+                        tenant__unit_allocations__released_at__isnull=True,
+                    )
+                ).select_related(
+                    'tenant', 'unit', 'unit__building',
+                    'tenant__unit', 'tenant__unit__building',
+                ).distinct()
+                if selected_status in ('active', 'inactive'):
+                    qs = qs.filter(tenant__status=(selected_status == 'active'))
+                if search:
+                    qs = qs.filter(
+                        Q(name__icontains=search)
+                        | Q(mobile_number__icontains=search)
+                        | Q(relationship__icontains=search)
+                        | Q(tenant__full_name__icontains=search)
+                        | Q(unit__name__icontains=search)
+                    )
+                headers = [
+                    'Family Member Name', 'Tenant', 'Mobile Number',
+                    'Relationship', 'Building', 'Assigned Unit', 'Status',
+                ]
+                for member in qs.order_by('name'):
+                    assigned_unit = member.unit or member.tenant.unit
+                    rows.append([
+                        member.name,
+                        member.tenant.full_name,
+                        member.mobile_number,
+                        member.relationship or '—',
+                        assigned_unit.building.name if assigned_unit else '—',
+                        assigned_unit.name if assigned_unit else '—',
+                        'Active' if member.tenant.status else 'Inactive',
+                    ])
+            else:
+                qs = TenantStaffMember.objects.filter(
+                    Q(unit__company=obj)
+                    | Q(tenant__unit__company=obj)
+                    | Q(
+                        tenant__unit_allocations__unit__company=obj,
+                        tenant__unit_allocations__released_at__isnull=True,
+                    )
+                ).select_related(
+                    'tenant', 'unit', 'unit__building',
+                    'tenant__unit', 'tenant__unit__building',
+                ).distinct()
+                if selected_status in ('active', 'inactive'):
+                    qs = qs.filter(status=(selected_status == 'active'))
+                if search:
+                    qs = qs.filter(
+                        Q(name__icontains=search)
+                        | Q(mobile_number__icontains=search)
+                        | Q(designation__icontains=search)
+                        | Q(tenant__full_name__icontains=search)
+                        | Q(unit__name__icontains=search)
+                    )
+                headers = [
+                    'Staff Name', 'Tenant', 'Mobile Number', 'Designation',
+                    'Building', 'Assigned Unit', 'Status',
+                ]
+                for member in qs.order_by('name'):
+                    assigned_unit = member.unit or member.tenant.unit
+                    rows.append([
+                        member.name,
+                        member.tenant.full_name,
+                        member.mobile_number,
+                        member.designation or '—',
+                        assigned_unit.building.name if assigned_unit else '—',
+                        assigned_unit.name if assigned_unit else '—',
+                        'Active' if member.status else 'Inactive',
+                    ])
+            company_status_choices = [('active', 'Active'), ('inactive', 'Inactive')]
+        else:
+            headers, rows, company_status_choices = _company_report(
+                report_type,
+                request,
+            )
 
         context = {
             'title': title,
@@ -1579,6 +1670,324 @@ def report_detail(request, report_type):
                 download,
             )
 
+        return render(request, 'reports/detail.html', context)
+
+    # --------------------------------------------------------
+    # SECURITY REPORTS (restricted to the assigned building)
+    # --------------------------------------------------------
+
+    scope, obj = _report_scope(request)
+
+    if report_type in SECURITY_REPORTS:
+        if scope != 'building' or not obj:
+            raise Http404
+
+        if report_type == 'staff-report':
+            qs = TenantStaffMember.objects.filter(
+                Q(unit__building=obj)
+                | Q(tenant__unit__building=obj)
+                | Q(
+                    tenant__unit_allocations__unit__building=obj,
+                    tenant__unit_allocations__released_at__isnull=True,
+                )
+            ).select_related('tenant', 'unit', 'unit__building').distinct()
+
+            if selected_status in ('active', 'inactive'):
+                qs = qs.filter(status=(selected_status == 'active'))
+            if search:
+                qs = qs.filter(
+                    Q(name__icontains=search)
+                    | Q(mobile_number__icontains=search)
+                    | Q(designation__icontains=search)
+                    | Q(tenant__full_name__icontains=search)
+                    | Q(unit__name__icontains=search)
+                )
+            headers = [
+                'Staff Name', 'Tenant', 'Mobile Number', 'Designation',
+                'Assigned Unit', 'Status',
+            ]
+            for member in qs.order_by('name'):
+                assigned_unit = member.unit or member.tenant.unit
+                rows.append([
+                    member.name,
+                    member.tenant.full_name,
+                    member.mobile_number,
+                    member.designation or '—',
+                    (
+                        f'{assigned_unit.building.name} / {assigned_unit.name}'
+                        if assigned_unit else '—'
+                    ),
+                    'Active' if member.status else 'Inactive',
+                ])
+
+        elif report_type == 'hold-document-summary':
+            qs = HoldDocument.objects.select_related(
+                'visit', 'visit__unit', 'visit__unit__building',
+                'received_by', 'collected_by',
+            ).filter(
+                Q(visit__unit__building=obj)
+                | Q(received_by__building_staff__building=obj)
+                | Q(collected_by__building_staff__building=obj)
+            ).distinct()
+
+            qs, start_date, end_date = _date_range(
+                request, 'received_at', qs
+            )
+            if selected_status in dict(HoldDocument.STATUS_CHOICES):
+                qs = qs.filter(status=selected_status)
+            if search:
+                qs = qs.filter(
+                    Q(item_name__icontains=search)
+                    | Q(person_name__icontains=search)
+                    | Q(person_mobile__icontains=search)
+                    | Q(reference_number__icontains=search)
+                    | Q(visit__guest_name__icontains=search)
+                )
+            headers = [
+                'Item / Document', 'Person', 'Person Type',
+                'Mobile', 'Qty', 'Reference No.',
+                'Building', 'Unit', 'Received At', 'Received By',
+                'Collected At', 'Collected By', 'Status',
+            ]
+            for document in qs.order_by('-received_at'):
+                visit = document.visit
+                unit = visit.unit if visit else None
+                rows.append([
+                    document.item_name,
+                    document.person_name or (visit.guest_name if visit else '—'),
+                    document.get_person_type_display(),
+                    document.person_mobile or '—',
+                    document.quantity,
+                    document.reference_number or '—',
+                    unit.building.name if unit else obj.name,
+                    unit.name if unit else '—',
+                    _format_timestamp(document.received_at),
+                    document.received_by or '—',
+                    _format_timestamp(document.collected_at),
+                    document.collected_by or '—',
+                    document.get_status_display(),
+                ])
+
+        elif report_type == 'guest-visit':
+            qs = _guest_visit_queryset(request)
+            start = _parse_date(start_date)
+            end = _parse_date(end_date)
+            if start:
+                qs = qs.filter(visit_date__gte=start)
+            if end:
+                qs = qs.filter(visit_date__lte=end)
+            if search:
+                qs = qs.filter(
+                    Q(guest_name__icontains=search)
+                    | Q(visitor_id_card_number__icontains=search)
+                    | Q(unit__name__icontains=search)
+                    | Q(unit__building__name__icontains=search)
+                )
+            if selected_status in (
+                GuestVisit.STATUS_PENDING,
+                GuestVisit.STATUS_APPROVED,
+                GuestVisit.STATUS_DENIED,
+            ):
+                qs = qs.filter(status=selected_status)
+            headers = [
+                'Guest', 'Verification ID Type', 'Verification ID Number',
+                'Additional Visitors', 'Total Visitors', 'Building', 'Unit',
+                'Visit Purpose', 'Visit Date', 'Check-in', 'Check-out', 'Status',
+            ]
+            for visit in qs.order_by('-visit_date', '-created_at'):
+                rows.append([
+                    visit.guest_name,
+                    visit.get_id_type_display() if visit.id_type else '—',
+                    visit.id_number or '—',
+                    visit.additional_visitors or 0,
+                    1 + (visit.additional_visitors or 0),
+                    visit.unit.building.name,
+                    visit.unit.name,
+                    visit.purpose_of_visit.name if visit.purpose_of_visit_id else '—',
+                    _format_date(visit.visit_date),
+                    _format_timestamp(visit.checked_in_at),
+                    _format_timestamp(visit.checked_out_at),
+                    _current_visit_status(visit),
+                ])
+
+        elif report_type == 'visit-duration':
+            qs = _guest_visit_queryset(request).filter(
+                checked_in_at__isnull=False
+            )
+            if search:
+                qs = qs.filter(
+                    Q(guest_name__icontains=search)
+                    | Q(visitor_id_card_number__icontains=search)
+                    | Q(unit__name__icontains=search)
+                    | Q(unit__building__name__icontains=search)
+                )
+            qs, start_date, end_date = _date_range(
+                request, 'checked_in_at', qs
+            )
+            if selected_status == 'active':
+                qs = qs.filter(checked_out_at__isnull=True)
+            elif selected_status == 'completed':
+                qs = qs.filter(checked_out_at__isnull=False)
+            else:
+                selected_status = ''
+            headers = [
+                'Entry No.', 'Guest', 'Verification ID Type',
+                'Verification ID Number', 'Total Visitors', 'Building', 'Unit',
+                'Check-in', 'Check-out', 'Duration', 'Status',
+            ]
+            for visit in qs.order_by('-checked_in_at'):
+                checkout_at = visit.checked_out_at
+                is_completed = checkout_at is not None
+                rows.append([
+                    visit.gate_pass_code or '—',
+                    visit.guest_name,
+                    visit.get_id_type_display() if visit.id_type else '—',
+                    visit.id_number or '—',
+                    1 + (visit.additional_visitors or 0),
+                    visit.unit.building.name,
+                    visit.unit.name,
+                    _format_timestamp(visit.checked_in_at),
+                    _format_timestamp(checkout_at) if is_completed else 'Still active',
+                    _format_duration(visit.checked_in_at, checkout_at),
+                    'Completed' if is_completed else 'Active',
+                ])
+
+        elif report_type in ('id-card-issue', 'id-card-return'):
+            qs = _tag_issue_queryset(request)
+            if report_type == 'id-card-return':
+                qs = qs.filter(status=IDTagIssue.STATUS_RETURNED)
+                qs, start_date, end_date = _date_range(
+                    request, 'returned_at', qs
+                )
+            else:
+                qs, start_date, end_date = _date_range(
+                    request, 'issued_at', qs
+                )
+            if selected_status in dict(IDTagIssue.STATUS_CHOICES):
+                qs = qs.filter(status=selected_status)
+            if search:
+                qs = qs.filter(
+                    Q(tag__tag_number__icontains=search)
+                    | Q(tag__nfc_number__icontains=search)
+                    | Q(visit__guest_name__icontains=search)
+                    | Q(visit__unit__name__icontains=search)
+                    | Q(visit__unit__building__name__icontains=search)
+                )
+            headers = [
+                'Issue Ref', 'Entry No.', 'ID Tag Number', 'NFC Number',
+                'Guest', 'Building', 'Unit', 'Issued At', 'Issued By',
+                'Issue Status', 'Returned At', 'Returned By', 'Return Status',
+            ]
+            for issue in qs.order_by('-issued_at'):
+                rows.append([
+                    issue.pk,
+                    issue.visit.gate_pass_code or '—',
+                    issue.tag.tag_number,
+                    issue.tag.nfc_number or '—',
+                    issue.visit.guest_name,
+                    issue.visit.unit.building.name,
+                    issue.visit.unit.name,
+                    _format_timestamp(issue.issued_at),
+                    issue.issued_by or '—',
+                    issue.get_status_display(),
+                    _format_timestamp(issue.returned_at),
+                    issue.returned_by or '—',
+                    'Returned' if issue.status == IDTagIssue.STATUS_RETURNED else 'Not Returned',
+                ])
+
+        elif report_type == 'active-id-tags':
+            qs = _tag_queryset(request)
+            if search:
+                qs = qs.filter(
+                    Q(tag_number__icontains=search)
+                    | Q(nfc_number__icontains=search)
+                    | Q(building__name__icontains=search)
+                )
+            if selected_status in dict(IDTag.STATUS_CHOICES):
+                qs = qs.filter(status=selected_status)
+            headers = [
+                'ID Tag Number', 'NFC Number', 'Type', 'Building',
+                'Status', 'Current Guest Visit', 'Main Guest',
+            ]
+            for tag in qs.order_by('tag_number'):
+                active_issue = tag.active_issues[0] if tag.active_issues else None
+                rows.append([
+                    tag.tag_number,
+                    tag.nfc_number or '—',
+                    tag.get_tag_type_display(),
+                    tag.building.name if tag.building else 'Not allocated',
+                    tag.get_status_display(),
+                    active_issue.visit.gate_pass_code if active_issue else '—',
+                    active_issue.visit.guest_name if active_issue else '—',
+                ])
+
+        else:  # NFC / Dynamic ID Report
+            qs = _tag_queryset(request).filter(
+                tag_type=IDTag.TYPE_DYNAMIC
+            )
+            if search:
+                qs = qs.filter(
+                    Q(tag_number__icontains=search)
+                    | Q(nfc_number__icontains=search)
+                    | Q(building__name__icontains=search)
+                )
+            if selected_status in dict(IDTag.STATUS_CHOICES):
+                qs = qs.filter(status=selected_status)
+            headers = [
+                'Dynamic ID Number', 'NFC ID Number', 'Building',
+                'Status', 'Current Guest Visit', 'Guest Name',
+            ]
+            for tag in qs.order_by('tag_number'):
+                active_issue = tag.active_issues[0] if tag.active_issues else None
+                rows.append([
+                    tag.tag_number,
+                    tag.nfc_number or '—',
+                    tag.building.name if tag.building else 'Not allocated',
+                    tag.get_status_display(),
+                    active_issue.visit.gate_pass_code if active_issue else '—',
+                    active_issue.visit.guest_name if active_issue else '—',
+                ])
+
+        if report_type == 'guest-visit':
+            security_status_choices = GuestVisit.STATUS_CHOICES
+        elif report_type == 'visit-duration':
+            security_status_choices = [('active', 'Active'), ('completed', 'Completed')]
+        elif report_type == 'id-card-issue':
+            security_status_choices = IDTagIssue.STATUS_CHOICES
+        elif report_type == 'id-card-return':
+            security_status_choices = [(IDTagIssue.STATUS_RETURNED, 'Returned')]
+        elif report_type == 'hold-document-summary':
+            security_status_choices = HoldDocument.STATUS_CHOICES
+        elif report_type == 'staff-report':
+            security_status_choices = [('active', 'Active'), ('inactive', 'Inactive')]
+        else:
+            security_status_choices = IDTag.STATUS_CHOICES
+
+        context = {
+            'title': title,
+            'headers': headers,
+            'rows': rows,
+            'start_date': start_date,
+            'end_date': end_date,
+            'status_choices': security_status_choices,
+            'selected_status': selected_status,
+            'search': search,
+            'report_type': report_type,
+            'can_return_tags': False,
+            'is_superadmin': False,
+            'is_company_admin': False,
+            'is_security': True,
+            'show_date_filters': report_type in (
+                'guest-visit', 'visit-duration', 'id-card-issue',
+                'id-card-return', 'hold-document-summary',
+            ),
+        }
+
+        download = request.GET.get('download', '')
+        if download in ('pdf', 'excel'):
+            return _report_export_response(
+                request, report_type, title, headers, rows, download
+            )
         return render(request, 'reports/detail.html', context)
 
     # --------------------------------------------------------

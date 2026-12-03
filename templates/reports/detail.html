@@ -7,6 +7,8 @@
 {% block page_subtitle %}
     {% if is_superadmin %}
         Super Admin management report
+    {% elif is_security %}
+        Security reports for your assigned building
     {% elif is_company_admin %}
         Company operational report
     {% else %}
@@ -465,6 +467,14 @@
         padding: 30px 8px !important;
     }
 }
+
+/* Keep Document Hold report column headings on one line.
+   The surrounding report container already supports horizontal scrolling. */
+.report-table.hold-document-report thead th {
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: keep-all;
+}
 </style>
 
 
@@ -640,7 +650,7 @@
 
         <div class="report-scroll">
 
-            <table class="table report-table align-middle">
+            <table class="table report-table align-middle{% if report_type == 'hold-document-summary' %} hold-document-report{% endif %}">
 
                 <!-- TABLE HEADINGS -->
 

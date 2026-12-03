@@ -721,6 +721,7 @@ class Unit(models.Model):
     )
     email = models.EmailField(max_length=254, blank=True, default='')
     mobile_number = models.CharField(max_length=30, blank=True, default='')
+    # Legacy field retained for existing data/API compatibility. New Unit logins are not created or accepted.
     user = models.OneToOneField(User, on_delete=models.SET_NULL, blank=True, null=True, related_name='unit_profile')
 
     unit_type = models.CharField(

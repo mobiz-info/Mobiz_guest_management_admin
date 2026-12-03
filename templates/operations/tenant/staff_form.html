@@ -5,7 +5,9 @@
 {% block page_title %}{{ title }}{% endblock %}
 
 {% block page_subtitle %}
-    {% if self_service %}
+    {% if security_global %}
+        {% if member.pk %}Staff records for {{ tenant.full_name }}{% else %}Add a staff member to a tenant in your building{% endif %}
+    {% elif self_service %}
         Manage your household or domestic staff contact details
     {% else %}
         Staff details for {{ tenant.full_name }}
@@ -655,6 +657,28 @@
                 <form method="post">
                     {% csrf_token %}
 
+                    {% if security_global %}
+                    <div class="staff-section">
+                        <div class="staff-section-heading"><i class="ph ph-user"></i><span>Tenant Allocation</span></div>
+                        <div class="staff-form-grid">
+                            <div class="staff-field full-width">
+                                <label class="field-label" for="id_tenant">Tenant <span class="required-mark">*</span></label>
+                                {% if member.pk %}
+                                    <input type="text" value="{{ tenant.full_name }}" readonly>
+                                {% else %}
+                                    <select id="id_tenant" name="tenant" required onchange="if(this.value){window.location.href='?tenant='+this.value;} else {window.location.href=window.location.pathname;}">
+                                        <option value="">Select Tenant</option>
+                                        {% for tenant_option in available_tenants %}
+                                            <option value="{{ tenant_option.pk }}" {% if tenant and tenant.pk == tenant_option.pk %}selected{% endif %}>{{ tenant_option.full_name }}{% if tenant_option.unit %} — {{ tenant_option.unit.building.name }} / {{ tenant_option.unit.name }}{% endif %}</option>
+                                        {% endfor %}
+                                    </select>
+                                {% endif %}
+                                {% for error in errors.tenant %}<div class="staff-error">{{ error }}</div>{% endfor %}
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
+
                     <!-- STAFF ALLOCATION -->
 
                     <div class="staff-section">
@@ -905,7 +929,7 @@
 
                             <a
                                 class="staff-cancel"
-                                href="{% url 'tenant_staff_member_list' tenant.pk %}"
+                                href="{% if security_global %}{% url 'security_staff_member_list' %}{% else %}{% url 'tenant_staff_member_list' tenant.pk %}{% endif %}"
                             >
                                 <i class="ph ph-x"></i>
                                 Cancel

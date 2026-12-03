@@ -39,8 +39,10 @@ def login_view(request):
             staff = CompanyStaff.objects.select_related('company').filter(
                 user=user, status=True, company__status=True
             ).first()
-            building_staff = None
-            unit_profile = Unit.objects.select_related('building', 'company', 'work_site').filter(user=user, status=True, building__status=True, company__status=True, work_site__status=True).first()
+            building_staff = BuildingStaff.objects.filter(
+                user=user, status=True, building__status=True,
+                building__company__status=True, building__work_site__status=True,
+            ).first()
             tenant = Tenant.objects.select_related(
                 'unit', 'unit__building', 'unit__company', 'unit__work_site'
             ).filter(
@@ -52,9 +54,9 @@ def login_view(request):
                 unit_allocations__unit__work_site__status=True,
             ).distinct().first()
 
-            if staff or tenant or unit_profile:
+            if staff or tenant or building_staff:
                 login(request, user)
-                if tenant and tenant.must_change_password and not staff:
+                if tenant and tenant.must_change_password and not staff and not building_staff:
                     return redirect('tenant_change_password')
                 return redirect('dashboard')
             error = 'Your account is inactive or you are not authorized to access this system.'
@@ -80,7 +82,10 @@ def dashboard_view(request):
                 status=True,
                 company__status=True,
             ).exists()
-            if not has_active_company_role:
+            has_active_security_role = BuildingStaff.objects.filter(
+                user=request.user, status=True, building__status=True
+            ).exists()
+            if not has_active_company_role and not has_active_security_role:
                 return redirect('tenant_change_password')
 
     if request.user.is_superuser:
@@ -91,14 +96,18 @@ def dashboard_view(request):
             'total_work_sites': WorkSite.objects.count(),
             'total_buildings': Building.objects.count(),
             'total_floors': Floor.objects.count(), 'total_units': Unit.objects.count(),
-            'total_tenants': Tenant.objects.count(), 'total_guests': 0,
+            'total_tenants': Tenant.objects.count(), 'total_security': BuildingStaff.objects.count(), 'total_guests': 0,
         }
     else:
         staff = CompanyStaff.objects.select_related('company').filter(
             user=request.user, status=True, company__status=True
         ).first()
-        building_staff = None
-        unit_profile = Unit.objects.select_related('building', 'company', 'work_site').filter(user=request.user, status=True, building__status=True, company__status=True, work_site__status=True).first()
+        building_staff = BuildingStaff.objects.select_related(
+            'building', 'building__company', 'building__work_site'
+        ).filter(
+            user=request.user, status=True, building__status=True,
+            building__company__status=True, building__work_site__status=True,
+        ).first()
         tenant = Tenant.objects.select_related(
             'unit', 'unit__building', 'unit__company', 'unit__work_site'
         ).filter(
@@ -110,18 +119,22 @@ def dashboard_view(request):
             unit_allocations__unit__work_site__status=True,
         ).distinct().first()
 
-        # Unit login must always resolve to its own Unit Dashboard, even if
-        # the same account also has a staff relation from older data.
-        if unit_profile:
-            unit_visits = GuestVisit.objects.filter(unit=unit_profile)
+        if building_staff:
+            building_visits = GuestVisit.objects.filter(unit__building=building_staff.building)
             dashboard_data = {
-                'role': 'unit', 'role_name': 'Unit User', 'title': 'Unit Dashboard',
-                'subtitle': f'Welcome to {unit_profile.name}', 'company_name': unit_profile.company.name,
-                'building_name': unit_profile.building.name, 'unit_name': unit_profile.name,
-                'total_guests': unit_visits.count(),
-                'pending_guest_requests': unit_visits.filter(visit_type='walk_in', unit_approval_status='pending').count(),
-                'approved_guest_passes': unit_visits.filter(status='approved').count(),
-                'unit_gate_passes': unit_visits.filter(status='approved').exclude(gate_pass_code__isnull=True).select_related('tenant').order_by('-approved_at')[:8],
+                'role': 'security',
+                'role_name': 'Security',
+                'title': 'Security Dashboard',
+                'subtitle': f'Welcome to {building_staff.building.name}',
+                'company_name': building_staff.building.company.name,
+                'building_name': building_staff.building.name,
+                'total_guests': building_visits.count(),
+                'pending_guest_requests': building_visits.filter(
+                    visit_type='walk_in', status='pending'
+                ).count(),
+                'approved_guest_passes': building_visits.filter(
+                    status='approved'
+                ).count(),
             }
         elif staff:
             dashboard_data = {

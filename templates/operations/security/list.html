@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% block title %}Security Management{% endblock %}
+{% block page_title %}Security Management{% endblock %}
+{% block page_subtitle %}Create and manage Security login accounts assigned to Buildings{% endblock %}
+{% block content %}
+<style>
+.security-wrap{background:#fff;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden}
+.security-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px;border-bottom:1px solid #e2e8f0}
+.security-toolbar form{display:flex;gap:8px;flex:1;max-width:520px}
+.security-toolbar input{height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:6px;flex:1;min-width:0}
+.security-btn{display:inline-flex;align-items:center;justify-content:center;padding:9px 13px;border-radius:6px;background:#16a34a;color:#fff;text-decoration:none;border:0;font-size:12px;font-weight:600;cursor:pointer}
+.security-table{width:100%;border-collapse:collapse}
+.security-table th,.security-table td{padding:12px 14px;text-align:left;border-bottom:1px solid #edf1f7;font-size:12px}
+.security-table th{background:#f8fafc;color:#64748b;text-transform:uppercase;font-size:10px}
+.security-actions{display:flex;gap:8px;align-items:center}
+.security-actions a{color:#4f46e5;text-decoration:none}
+.security-actions button{border:0;background:none;color:#dc2626;cursor:pointer;font:inherit}
+@media(max-width:700px){.security-wrap{overflow-x:auto}.security-table{min-width:800px}.security-toolbar{align-items:stretch;flex-direction:column}}
+</style>
+<div class="security-wrap">
+ <div class="security-toolbar">
+  <form method="get"><input type="search" name="search" value="{{ search }}" placeholder="Search Security, username, building or company"><button class="security-btn" type="submit">Search</button></form>
+  <a class="security-btn" href="{% url 'security_create' %}"><i class="ph ph-plus"></i>&nbsp; Create Security</a>
+ </div>
+ <table class="security-table">
+  <thead><tr><th>Security Name</th><th>Username</th><th>Company</th><th>Work Site</th><th>Building</th><th>Mobile</th><th>Status</th><th>Actions</th></tr></thead>
+  <tbody>
+  {% for item in page_obj %}
+   <tr>
+    <td>{{ item.staff_name }}</td><td>{{ item.user.username }}</td><td>{{ item.building.company.name }}</td><td>{{ item.building.work_site.name }}</td><td>{{ item.building.name }}</td><td>{{ item.mobile|default:'—' }}</td>
+    <td>{% if item.status and item.user.is_active %}Active{% else %}Inactive{% endif %}</td>
+    <td><div class="security-actions"><a href="{% url 'security_edit' item.pk %}">Edit</a><form method="post" action="{% url 'security_delete' item.pk %}" onsubmit="return confirm('Delete this Security account?')">{% csrf_token %}<button type="submit">Delete</button></form></div></td>
+   </tr>
+  {% empty %}<tr><td colspan="8" style="text-align:center;padding:25px;color:#64748b">No Security accounts found.</td></tr>{% endfor %}
+  </tbody>
+ </table>
+ {% if page_obj.has_other_pages %}<div style="padding:14px;display:flex;gap:12px;justify-content:center">{% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}&search={{ search|urlencode }}">Previous</a>{% endif %}<span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}&search={{ search|urlencode }}">Next</a>{% endif %}</div>{% endif %}
+</div>
+{% endblock %}

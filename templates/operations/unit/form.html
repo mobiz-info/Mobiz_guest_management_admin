@@ -1,3 +1,4 @@
+
 {% extends 'base.html' %}
 {% block title %}{{ title }}{% endblock %}
 {% block page_title %}{{ title }}{% endblock %}
@@ -28,51 +29,6 @@
 .op-cancel{background:#fff;border:1px solid #cbd5e1;color:#475569}
 .op-save{background:#2563eb;border:1px solid #2563eb;color:#fff}
 .op-note{font-size:11px;color:#64748b;margin:-6px 0 16px}
-
-/* Country Dial Code */
-.phone-input-group{
-    display:flex;
-    width:100%;
-    min-height:37px;
-    border:1px solid #cbd5e1;
-    border-radius:8px;
-    overflow:hidden;
-    background:#fff;
-    box-sizing:border-box;
-}
-.phone-input-group:focus-within{
-    border-color:#3b82f6;
-    box-shadow:0 0 0 3px #3b82f61a;
-}
-.phone-dial-code{
-    display:none;
-    min-width:60px;
-    padding:0 10px;
-    align-items:center;
-    justify-content:center;
-    background:#f1f5f9;
-    border-right:1px solid #cbd5e1;
-    color:#4f46e5;
-    font-size:12px;
-    font-weight:800;
-    white-space:nowrap;
-}
-.phone-input-group input{
-    flex:1;
-    min-width:0;
-    width:100%;
-    min-height:37px;
-    padding:8px 10px;
-    border:0!important;
-    outline:none!important;
-    box-shadow:none!important;
-    border-radius:0!important;
-    background:#fff;
-}
-.phone-input-group input:focus{
-    border:0!important;
-    box-shadow:none!important;
-}
 
 @media(max-width:600px){
 .op-form-body{padding:15px}
@@ -116,8 +72,7 @@ font-size:12px
 </style>
 
 <div class="op-form-wrap"
-     data-company-id="{{ company.pk|default:'' }}"
-     data-company-dial-code="{{ company.country.dial_code|default:'' }}">
+     data-company-id="{{ company.pk|default:'' }}">
 
 <div class="op-form-card">
 
@@ -150,7 +105,6 @@ font-size:12px
 
 {% for item in companies %}
 <option value="{{ item.pk }}"
-        data-dial-code="{{ item.country.dial_code|default:'' }}"
         {% if values.company == item.pk|stringformat:"s" %}selected{% endif %}>
 {{ item.name }}
 </option>
@@ -256,39 +210,6 @@ Floor <span style="font-weight:400;color:#64748b">(optional for villas)</span>
 </div>
 
 <div class="op-field">
-<label for="id_email">Unit Email / Username <span class="required-star">✳</span></label>
-<input type="email"
-       name="email"
-       id="id_email"
-       value="{{ values.email|default:'' }}"
-       {% if is_edit %}readonly{% else %}required{% endif %}
-       placeholder="unit@example.com">
-
-{% for error in errors.email %}
-<div class="op-error">{{ error }}</div>
-{% endfor %}
-</div>
-
-<div class="op-field">
-<label for="id_mobile_number">Mobile Number / Initial Password <span class="required-star">✳</span></label>
-
-<div class="phone-input-group">
-<span id="country-dial-code" class="phone-dial-code"></span>
-
-<input type="text"
-       name="mobile_number"
-       id="id_mobile_number"
-       value="{{ values.mobile_number|default:'' }}"
-       {% if is_edit %}readonly{% else %}required{% endif %}
-       placeholder="Enter mobile number">
-</div>
-
-{% for error in errors.mobile_number %}
-<div class="op-error">{{ error }}</div>
-{% endfor %}
-</div>
-
-<div class="op-field">
 <label for="id_establishment_type">Establishment Type <span class="required-star">✳</span></label>
 
 <select name="establishment_type" id="id_establishment_type" required>
@@ -366,33 +287,13 @@ Active Status
 <script>
 document.addEventListener('DOMContentLoaded',function(){
 
-const wrap=document.querySelector('.op-form-wrap');
 const company=document.getElementById('id_company');
 const site=document.getElementById('id_work_site');
 const building=document.getElementById('id_building');
 const floor=document.getElementById('id_floor');
 const unitType=document.getElementById('id_unit_type');
-const dialCodeDisplay=document.getElementById('country-dial-code');
 
-let companyId=company?company.value:wrap.dataset.companyId;
-
-/* Country Dial Code */
-function updateDialCode(){
-
-    let dialCode='';
-
-    if(company){
-        const selectedOption=company.options[company.selectedIndex];
-        dialCode=selectedOption?selectedOption.dataset.dialCode:'';
-    }else{
-        dialCode=wrap.dataset.companyDialCode||'';
-    }
-
-    dialCode=(dialCode||'').trim();
-
-    dialCodeDisplay.textContent=dialCode;
-    dialCodeDisplay.style.display=dialCode?'flex':'none';
-}
+let companyId=company?company.value:document.querySelector('.op-form-wrap').dataset.companyId;
 
 /* Dropdown Placeholder Reset */
 function reset(select,placeholder){
@@ -441,7 +342,7 @@ async function loadSites(selected=''){
     reset(building,'Select Building');
     reset(floor,'No Floor / Select Floor');
 
-    companyId=company?company.value:wrap.dataset.companyId;
+    companyId=company?company.value:document.querySelector('.op-form-wrap').dataset.companyId;
 
     if(!companyId)return;
 
@@ -474,7 +375,7 @@ async function loadBuildings(siteId,selected=''){
 
     if(!siteId)return;
 
-    companyId=company?company.value:wrap.dataset.companyId;
+    companyId=company?company.value:document.querySelector('.op-form-wrap').dataset.companyId;
 
     try{
 
@@ -596,7 +497,6 @@ if(company){
 
     company.addEventListener('change',function(){
 
-        updateDialCode();
         loadSites();
 
     });
@@ -617,8 +517,6 @@ building.addEventListener('change',function(){
 });
 
 /* Initial Page Load */
-updateDialCode();
-
 if(site.value){
 
     loadBuildings(site.value,selectedBuilding);

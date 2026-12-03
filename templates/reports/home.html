@@ -17,8 +17,8 @@
       <div class="d-flex align-items-center gap-3">
         <div class="reports-hero-icon"><i class="ph ph-chart-line-up"></i></div>
         <div>
-          <h3>{% if is_superadmin %}Management Reports{% else %}Guest Reports{% endif %}</h3>
-          <p>{% if is_superadmin %}Monitor companies, sites, buildings, occupancy and overall system activity. Download reports as PDF or Excel.{% else %}Review guest visits, visit duration and ID card activity within your access scope. Download reports as PDF or Excel.{% endif %}</p>
+          <h3>{% if is_superadmin %}Management Reports{% elif is_security %}Security Reports{% elif is_company_admin %}Company Reports{% else %}Tenant Reports{% endif %}</h3>
+          <p>{% if is_superadmin %}Monitor companies, sites, buildings, occupancy and overall system activity. Download reports as PDF or Excel.{% elif is_security %}Review guest visits, visit duration, Dynamic IDs, ID issue/return, active ID tags, staff and held documents for your assigned building. Download reports as PDF or Excel.{% elif is_company_admin %}Review company-level operational activity and records. Download reports as PDF or Excel.{% else %}Review guest visits and visit duration within your own unit. Download reports as PDF or Excel.{% endif %}</p>
         </div>
       </div>
       <div class="reports-hero-badge">{{ reports|length }} Reports</div>
@@ -30,7 +30,7 @@
       <div class="report-icon">
         {% if 'guest' in slug %}<i class="ph ph-users-three"></i>
         {% elif 'duration' in slug %}<i class="ph ph-clock-countdown"></i>
-        {% elif 'id-card' in slug or 'tag' in slug %}<i class="ph ph-identification-card"></i>
+        {% elif 'id-card' in slug or 'tag' in slug or 'dynamic' in slug %}<i class="ph ph-identification-card"></i>
         {% elif 'tenant' in slug %}<i class="ph ph-house-line"></i>
         {% elif 'building' in slug %}<i class="ph ph-buildings"></i>
         {% elif 'work-site' in slug %}<i class="ph ph-map-pin-line"></i>
@@ -39,7 +39,7 @@
         {% else %}<i class="ph ph-chart-bar"></i>{% endif %}
       </div>
       <h5>{{ title }}</h5>
-      <p>{% if is_superadmin %}Super Admin management report within your authorized system scope.{% elif is_company_admin %}Company-level operational report limited to your company.{% else %}Detailed guest and ID activity within your authorized access scope.{% endif %}</p>
+      <p>{% if is_superadmin %}Super Admin management report within your authorized system scope.{% elif is_security %}Building-level report limited to your assigned building.{% elif is_company_admin %}Company-level operational report limited to your company.{% else %}Guest visit and visit duration details within your own unit.{% endif %}</p>
       <a class="btn btn-primary btn-sm" href="{% url 'report_detail' slug %}"><i class="ph ph-arrow-right me-1"></i>Open Report</a>
       <div class="report-export-hint"><i class="ph ph-download-simple me-1"></i>PDF and Excel available</div>
     </div>

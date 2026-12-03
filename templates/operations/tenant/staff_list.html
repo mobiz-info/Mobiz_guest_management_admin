@@ -4,11 +4,13 @@
 {% block title %}Tenant Staff Members{% endblock %}
 
 {% block page_title %}
-    {% if self_service %}Staff Members{% else %}Tenant Staff Members{% endif %}
+    {% if security_global %}Staff List{% elif self_service %}Staff Members{% else %}Tenant Staff Members{% endif %}
 {% endblock %}
 
 {% block page_subtitle %}
-    {% if self_service %}
+    {% if security_global %}
+        Manage staff records for tenants in your assigned building
+    {% elif self_service %}
         Manage household or domestic staff linked to your tenancy
     {% else %}
         Manage staff records for {{ tenant.full_name }}
@@ -395,7 +397,7 @@
 
             <form
                 method="get"
-                action="{% if self_service %}{% url 'my_staff_members' %}{% else %}{% url 'tenant_staff_member_list' tenant.pk %}{% endif %}"
+                action="{% if security_global %}{% url 'security_staff_member_list' %}{% elif self_service %}{% url 'my_staff_members' %}{% else %}{% url 'tenant_staff_member_list' tenant.pk %}{% endif %}"
                 class="staff-search"
             >
                 <input
@@ -408,7 +410,7 @@
 
                 {% if search %}
                     <a
-                        href="{% if self_service %}{% url 'my_staff_members' %}{% else %}{% url 'tenant_staff_member_list' tenant.pk %}{% endif %}"
+                        href="{% if security_global %}{% url 'security_staff_member_list' %}{% elif self_service %}{% url 'my_staff_members' %}{% else %}{% url 'tenant_staff_member_list' tenant.pk %}{% endif %}"
                         class="staff-clear-btn"
                     >
                         <i class="ph ph-x"></i>
@@ -417,7 +419,11 @@
                 {% endif %}
             </form>
 
-            {% if self_service %}
+            {% if security_global %}
+                <a class="staff-create-btn" href="{% url 'security_staff_member_create' %}">
+                    <i class="ph-bold ph-plus"></i> Add Staff Member
+                </a>
+            {% elif self_service %}
                 <a
                     class="staff-create-btn"
                     href="{% url 'my_staff_member_create' %}"
@@ -447,6 +453,7 @@
                     <tr>
                         <th>#</th>
                         <th>Name</th>
+                        {% if security_global %}<th>Tenant</th>{% endif %}
                         <th>Designation</th>
                         <th>Mobile</th>
                         <th>Email</th>
@@ -473,6 +480,8 @@
                             <td class="staff-name">
                                 {{ member.name }}
                             </td>
+
+                            {% if security_global %}<td>{{ member.tenant.full_name }}</td>{% endif %}
 
                             <!-- DESIGNATION -->
 
@@ -537,7 +546,15 @@
                             <td>
                                 <div class="staff-actions">
 
-                                    {% if self_service %}
+                                    {% if security_global %}
+                                        <a class="staff-edit" href="{% url 'security_staff_member_edit' member.pk %}">
+                                            <i class="ph ph-pencil-simple"></i> Edit
+                                        </a>
+                                        <form method="post" action="{% url 'security_staff_member_delete' member.pk %}" onsubmit="return confirm('Delete this staff member record?');">
+                                            {% csrf_token %}
+                                            <button class="staff-delete" type="submit"><i class="ph ph-trash"></i> Delete</button>
+                                        </form>
+                                    {% elif self_service %}
 
                                         <a
                                             class="staff-edit"
@@ -597,7 +614,7 @@
                     {% empty %}
 
                         <tr>
-                            <td colspan="9" class="staff-empty">
+                            <td colspan="{% if security_global %}10{% else %}9{% endif %}" class="staff-empty">
                                 {% if search %}
                                     No staff members match "{{ search }}".
                                     Try another search term.

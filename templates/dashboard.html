@@ -14,6 +14,12 @@
   <div class="dash-card"><div class="dash-label">Floors</div><div class="dash-value">{{ dashboard_data.total_floors }}</div><div class="dash-note">All buildings</div></div>
   <div class="dash-card"><div class="dash-label">Units</div><div class="dash-value">{{ dashboard_data.total_units }}</div><div class="dash-note">Flats, villas and offices</div></div>
   <div class="dash-card"><div class="dash-label">Tenants</div><div class="dash-value">{{ dashboard_data.total_tenants }}</div><div class="dash-note">Registered tenants</div></div>
+  <div class="dash-card"><div class="dash-label">Security Accounts</div><div class="dash-value">{{ dashboard_data.total_security }}</div><div class="dash-note">Assigned to buildings</div></div>
+{% elif dashboard_data.role == 'security' %}
+  <div class="dash-card"><div class="dash-label">Assigned Building</div><div class="dash-value" style="font-size:19px">{{ dashboard_data.building_name }}</div><div class="dash-note">{{ dashboard_data.company_name }}</div></div>
+  <div class="dash-card"><div class="dash-label">Guest Records</div><div class="dash-value">{{ dashboard_data.total_guests }}</div><div class="dash-note">Guests registered for this building</div></div>
+  <div class="dash-card"><div class="dash-label">Pending Tenant Approvals</div><div class="dash-value">{{ dashboard_data.pending_guest_requests }}</div><div class="dash-note">Walk-in requests waiting for the Tenant</div></div>
+  <div class="dash-card"><div class="dash-label">Approved Gate Passes</div><div class="dash-value">{{ dashboard_data.approved_guest_passes }}</div><div class="dash-note">Tenant-approved guest visits</div></div>
 {% elif dashboard_data.role == 'tenant' %}
   <div class="dash-card"><div class="dash-label">Tenant Type</div><div class="dash-value" style="font-size:19px">{{ dashboard_data.tenant_type }}</div><div class="dash-note">{{ dashboard_data.unit_name }}</div></div>
   <div class="dash-card"><div class="dash-label">Mobile Number</div><div class="dash-value" style="font-size:19px">{% if dashboard_data.tenant_dial_code %}{{ dashboard_data.tenant_dial_code }} {% endif %}{{ dashboard_data.tenant_mobile_number|default:'—' }}</div><div class="dash-note">Registered tenant contact</div></div>
@@ -21,11 +27,6 @@
   <div class="dash-card"><div class="dash-label">Allocated Units</div><div class="dash-value">{{ dashboard_data.total_allocated_units }}</div><div class="dash-note">{{ dashboard_data.allocated_unit_labels|default:'No active units allocated' }}</div></div>
   <div class="dash-card"><div class="dash-label">Family Members</div><div class="dash-value">{{ dashboard_data.total_family_members }}</div><div class="dash-note">Members linked to your account</div></div>
   <div class="dash-card"><div class="dash-label">Staff Members</div><div class="dash-value">{{ dashboard_data.total_staff_members }}</div><div class="dash-note">Active household staff records</div></div>
-{% elif dashboard_data.role == 'unit' %}
-  <div class="dash-card"><div class="dash-label">Unit</div><div class="dash-value" style="font-size:19px">{{ dashboard_data.unit_name }}</div><div class="dash-note">{{ dashboard_data.building_name }}</div></div>
-  <div class="dash-card"><div class="dash-label">Guest Requests</div><div class="dash-value">{{ dashboard_data.total_guests }}</div><div class="dash-note">Requests for this unit</div></div>
-  <div class="dash-card"><div class="dash-label">Pending Walk-in Requests</div><div class="dash-value">{{ dashboard_data.pending_guest_requests }}</div><div class="dash-note">Awaiting Unit acceptance</div></div>
-  <div class="dash-card"><div class="dash-label">Gate Passes</div><div class="dash-value">{{ dashboard_data.approved_guest_passes }}</div><div class="dash-note">Tenant-approved visits</div></div>
 {% else %}
   <div class="dash-card"><div class="dash-label">Company</div><div class="dash-value" style="font-size:19px">{{ dashboard_data.company_name }}</div><div class="dash-note">Company administration</div></div>
   <div class="dash-card"><div class="dash-label">Work Sites</div><div class="dash-value">{{ dashboard_data.total_work_sites }}</div><div class="dash-note">Your company</div></div>
@@ -41,12 +42,15 @@
   <a class="dash-link" href="{% url 'work_site_list' %}"><i class="ph ph-map-pin"></i><span><strong>Work Sites</strong><small>Manage company locations</small></span></a>
   <a class="dash-link" href="{% url 'building_list' %}"><i class="ph ph-building"></i><span><strong>Buildings</strong><small>Manage properties</small></span></a>
   <a class="dash-link" href="{% url 'tenant_list' %}"><i class="ph ph-user"></i><span><strong>Tenants</strong><small>Manage tenants and unit assignments</small></span></a>
+{% elif dashboard_data.role == 'security' %}
+  <a class="dash-link" href="{% url 'guest_visit_create' %}"><i class="ph ph-user-plus"></i><span><strong>Register Walk-in Guest</strong><small>Send the request to the selected Tenant for approval</small></span></a>
+  <a class="dash-link" href="{% url 'guest_visit_list' %}"><i class="ph ph-users-three"></i><span><strong>Guest Visits</strong><small>Manage approved visits, check-in and check-out</small></span></a>
+  <a class="dash-link" href="{% url 'hold_document_list' %}"><i class="ph ph-package"></i><span><strong>Hold Documents</strong><small>Receive and manage documents at the gate</small></span></a>
+  <a class="dash-link" href="{% url 'reports_home' %}"><i class="ph ph-chart-bar"></i><span><strong>Security Reports</strong><small>Guest visits, visit duration, Dynamic ID, ID issue/return, active tags, staff and document hold reports</small></span></a>
 {% elif dashboard_data.role == 'tenant' %}
-  <a class="dash-link" href="{% url 'my_family_members' %}"><i class="ph ph-users-three"></i><span><strong>Family Members</strong><small>Manage family contact details and assigned unit</small></span></a>
-  <a class="dash-link" href="{% url 'my_staff_members' %}"><i class="ph ph-identification-card"></i><span><strong>Staff Members</strong><small>Manage staff contact details and assigned unit</small></span></a>{% elif dashboard_data.role == 'unit' %}
-  <a class="dash-link" href="{% url 'guest_visit_list' %}"><i class="ph ph-users"></i><span><strong>Guest Requests & Gate Passes</strong><small>View advance requests and accept walk-in requests</small></span></a>
-  <a class="dash-link" href="{% url 'guest_visit_create' %}"><i class="ph ph-user-plus"></i><span><strong>Create Advance Guest Request</strong><small>Send a guest request to the Tenant</small></span></a>
-{% else %}
+  <a class="dash-link" href="{% url 'my_family_members' %}"><i class="ph ph-users-three"></i><span><strong>Family Members</strong><small>Manage family contact details for your own unit</small></span></a>
+  <a class="dash-link" href="{% url 'guest_visit_create' %}"><i class="ph ph-user-plus"></i><span><strong>Advance Guest Visit</strong><small>Register an upcoming guest visit for your unit</small></span></a>
+  <a class="dash-link" href="{% url 'guest_visit_list' %}"><i class="ph ph-calendar-check"></i><span><strong>My Guest Visits</strong><small>View advance guest visits for your unit</small></span></a>{% else %}
   <a class="dash-link" href="{% url 'company_detail' request.user.company_staff.company.pk %}"><i class="ph ph-buildings"></i><span><strong>My Company</strong><small>View company details</small></span></a>
   <a class="dash-link" href="{% url 'work_site_list' %}"><i class="ph ph-map-pin"></i><span><strong>Work Sites</strong><small>Manage company sites</small></span></a>
   <a class="dash-link" href="{% url 'building_list' %}"><i class="ph ph-building"></i><span><strong>Buildings</strong><small>Manage company buildings</small></span></a>
@@ -54,7 +58,5 @@
   <a class="dash-link" href="{% url 'unit_list' %}"><i class="ph ph-door"></i><span><strong>Units</strong><small>Manage units</small></span></a>
   <a class="dash-link" href="{% url 'tenant_list' %}"><i class="ph ph-user"></i><span><strong>Tenants</strong><small>Manage company tenants</small></span></a>{% endif %}
 </div>
-{% if dashboard_data.role == 'unit' %}
-<div class="dash-card" style="margin-top:18px"><div class="dash-label">Approved Guest Gate Passes</div><div style="margin-top:12px;overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th style="text-align:left;padding:9px;border-bottom:1px solid #e2e8f0">Guest</th><th style="text-align:left;padding:9px;border-bottom:1px solid #e2e8f0">Tenant</th><th style="text-align:left;padding:9px;border-bottom:1px solid #e2e8f0">Entry Number</th><th style="text-align:left;padding:9px;border-bottom:1px solid #e2e8f0">Visit Date</th><th style="padding:9px;border-bottom:1px solid #e2e8f0"></th></tr></thead><tbody>{% for visit in dashboard_data.unit_gate_passes %}<tr><td style="padding:9px;border-bottom:1px solid #f1f5f9">{{ visit.guest_name }}</td><td style="padding:9px;border-bottom:1px solid #f1f5f9">{{ visit.tenant.full_name }}</td><td style="padding:9px;border-bottom:1px solid #f1f5f9">{{ visit.gate_pass_code }}</td><td style="padding:9px;border-bottom:1px solid #f1f5f9">{{ visit.visit_date }}</td><td style="padding:9px;border-bottom:1px solid #f1f5f9"><a href="{% url 'guest_visit_gate_pass' visit.pk %}">View Pass</a></td></tr>{% empty %}<tr><td colspan="5" style="padding:14px;color:#64748b">No approved Gate Passes yet.</td></tr>{% endfor %}</tbody></table></div></div>
-{% endif %}
+
 {% endblock %}

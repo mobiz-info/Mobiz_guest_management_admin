@@ -780,11 +780,10 @@
 <div class="gv-field full">
     <label for="id_visit_type">Visit Type <span class="required-star">✳</span></label>
     <select name="visit_type" id="id_visit_type" required>
-        <option value="advance" {% if values.visit_type == 'advance' %}selected{% endif %}>Advance Visit — submit for approval</option>
-        <option value="walk_in" {% if values.visit_type == 'walk_in' %}selected{% endif %}>Walk-in Visit — send to Unit for acceptance</option>
+        <option value="advance" selected>Advance Visit</option>
     </select>
     <div class="gv-help" id="gv-visit-type-help">
-        Advance visits are approved by the Tenant. Walk-in requests require Unit acceptance, then Tenant approval.
+        Advance visits created by you are approved automatically. Security will verify the guest at check-in.
     </div>
     {% for error in errors.visit_type %}
         <div class="gv-error">{{ error }}</div>
@@ -808,6 +807,14 @@
     {% endfor %}
 </div>
 
+{% if is_security_role %}
+<input type="hidden" name="visit_type" value="walk_in">
+<div class="gv-field">
+    <label>Visit Type</label>
+    <input type="text" value="Walk-in Guest" disabled>
+    <div class="gv-help">The guest has arrived at the gate. Select the Tenant and Unit; the request will be sent to the Tenant for approval.</div>
+</div>
+{% else %}
 <div class="gv-field">
     <label for="id_visit_type">Visit Type <span class="required-star">✳</span></label>
     <select name="visit_type" id="id_visit_type" required>
@@ -817,8 +824,9 @@
     {% for error in errors.visit_type %}
         <div class="gv-error">{{ error }}</div>
     {% endfor %}
-    <div class="gv-help">Unit advance requests are sent to the selected Tenant for approval.</div>
+    <div class="gv-help">Guest requests are sent to the selected Tenant for approval.</div>
 </div>
+{% endif %}
 
 {% endif %}
 
@@ -830,7 +838,7 @@
         {% for building in allocated_buildings %}
         <option
             data-tenant="{{ building.tenant_id }}"
-            data-dial-code="{{ building.company.country.dial_code|default:'' }}"
+            data-dial-code="{{ building.dial_code|default:'' }}"
             value="{{ building.id }}"
             {% if values.building == building.id|stringformat:'s' %}selected{% endif %}
         >
@@ -1483,14 +1491,10 @@
             '{{ is_tenant_self_service|yesno:"true,false" }}' === 'true';
 
         if (isTenantSelfService) {
-            submitButton.textContent = walkIn
-                ? 'Create Walk-in & Generate Gate Pass'
-                : 'Send Advance Visit for Approval';
+            submitButton.textContent = 'Create Advance Visit & Generate Gate Pass';
 
             if (visitTypeHelp) {
-                visitTypeHelp.textContent = walkIn
-                    ? 'Submitting a walk-in will approve it automatically and generate a Gate Pass.'
-                    : 'Advance visits are saved as pending and follow the approval workflow.';
+                visitTypeHelp.textContent = 'Advance visits are approved automatically and receive a Gate Pass.';
             }
         } else {
             submitButton.textContent = 'Send for Tenant Approval';

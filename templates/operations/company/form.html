@@ -9,7 +9,7 @@
 {% endblock %}
 
 {% block page_subtitle %}
-    Manage company, location and staff information
+    Manage company, location and company admin information
 {% endblock %}
 
 {% block content %}
@@ -100,7 +100,7 @@
     box-shadow: 0 3px 12px rgba(23, 105, 194, .07);
 }
 
-/* STAFF PANEL */
+/* COMPANY ADMIN PANEL */
 
 .company-right-column {
     border-color: var(--company-border);
@@ -936,8 +936,7 @@
                         </section>
 
                     </div>
-
-                    <!-- RIGHT COLUMN: STAFF -->
+                                        <!-- RIGHT COLUMN: COMPANY ADMIN -->
 
                     <div class="company-column company-right-column">
 
@@ -945,14 +944,14 @@
 
                             <div class="company-section-title">
                                 <i class="ph-bold ph-user"></i>
-                                Staff Information
+                                Company Admin Information
                             </div>
 
                             <div class="company-form-grid">
 
                                 <div class="company-form-group full-width">
                                     <label for="id_concerned_staff_name" class="company-form-label">
-                                        Staff Name
+                                        Company Admin Name
                                     </label>
 
                                     <input
@@ -961,7 +960,7 @@
                                         id="id_concerned_staff_name"
                                         value="{{ values.concerned_staff_name|default:'' }}"
                                         maxlength="150"
-                                        placeholder="Enter staff name"
+                                        placeholder="Enter company admin name"
                                     >
 
                                     {% for error in errors.concerned_staff_name %}
@@ -971,7 +970,7 @@
 
                                 <div class="company-form-group full-width">
                                     <label for="id_concerned_staff_designation" class="company-form-label">
-                                        Staff Designation
+                                        Company Admin Designation
                                     </label>
 
                                     <select
@@ -997,7 +996,7 @@
 
                                 <div class="company-form-group full-width">
                                     <label for="id_concerned_staff_mobile" class="company-form-label">
-                                        Staff Mobile Number
+                                        Company Admin Mobile Number
                                     </label>
 
                                     <div class="phone-input-group">
@@ -1010,7 +1009,7 @@
                                             value="{{ values.concerned_staff_mobile|default:'' }}"
                                             maxlength="30"
                                             inputmode="tel"
-                                            placeholder="Enter staff mobile number"
+                                            placeholder="Enter company admin mobile number"
                                         >
                                     </div>
 
@@ -1022,19 +1021,19 @@
                             </div>
                         </section>
 
-                        <!-- STAFF LOGIN -->
+                        <!-- COMPANY ADMIN LOGIN -->
 
                         <section class="company-form-section">
 
                             <div class="company-section-title">
                                 <i class="ph-bold ph-lock-key"></i>
-                                Staff Login
+                                Company Admin Login
                             </div>
 
                             {% if is_edit %}
 
                                 <div class="company-help-text">
-                                    Existing staff login credentials are retained.
+                                    Existing company admin login credentials are retained.
                                     Use the user management page to change credentials.
                                 </div>
 
@@ -1044,7 +1043,7 @@
 
                                     <div class="company-form-group full-width">
                                         <label for="id_staff_username" class="company-form-label">
-                                            Staff Username
+                                            Company Admin Username
                                             <span class="required">*</span>
                                         </label>
 
@@ -1055,7 +1054,7 @@
                                             value="{{ request.POST.staff_username|default:'' }}"
                                             maxlength="150"
                                             autocomplete="username"
-                                            placeholder="Enter staff username"
+                                            placeholder="Enter company admin username"
                                             required
                                         >
 
@@ -1066,7 +1065,7 @@
 
                                     <div class="company-form-group">
                                         <label for="id_staff_password" class="company-form-label">
-                                            Staff Password
+                                            Company Admin Password
                                             <span class="required">*</span>
                                         </label>
 
@@ -1086,7 +1085,7 @@
 
                                     <div class="company-form-group">
                                         <label for="id_staff_password_confirm" class="company-form-label">
-                                            Confirm Staff Password
+                                            Confirm Company Admin Password
                                             <span class="required">*</span>
                                         </label>
 
@@ -1107,7 +1106,7 @@
                                 </div>
 
                                 <div class="company-help-text">
-                                    These credentials will be used by the company staff member to log in.
+                                    These credentials will be used by the company admin to log in.
                                 </div>
 
                             {% endif %}
@@ -1138,7 +1137,6 @@
         </div>
     </div>
 </div>
-
 <script>
 document.addEventListener("DOMContentLoaded", function () {
     const countrySelect = document.getElementById("id_country");

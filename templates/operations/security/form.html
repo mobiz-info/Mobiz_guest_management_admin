@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }}{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+{% block page_subtitle %}Assign one Security login account to one Building{% endblock %}
+{% block content %}
+<style>
+.security-form-card{max-width:850px;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:22px}
+.security-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.security-field{display:flex;flex-direction:column;gap:6px}
+.security-field label{font-size:12px;font-weight:600;color:#475569}
+.security-field input,.security-field select{height:39px;padding:0 10px;border:1px solid #cbd5e1;border-radius:6px;font:inherit;background:#fff;color:#334155}
+.security-error{color:#dc2626;font-size:11px}
+.security-check{display:flex;align-items:center;gap:8px;margin-top:18px;font-size:13px}
+.security-buttons{display:flex;gap:10px;margin-top:22px}
+.security-submit{background:#16a34a;color:#fff;border:0;border-radius:6px;padding:10px 16px;font-weight:600;cursor:pointer}
+.security-cancel{padding:10px 16px;border:1px solid #cbd5e1;border-radius:6px;text-decoration:none;color:#475569}
+@media(max-width:650px){.security-form-grid{grid-template-columns:1fr}.security-form-card{padding:15px}}
+</style>
+<div class="security-form-card">
+ {% if errors.non_field_errors %}{% for error in errors.non_field_errors %}<p class="security-error">{{ error }}</p>{% endfor %}{% endif %}
+ <form method="post" novalidate>{% csrf_token %}
+  <div class="security-form-grid">
+   <div class="security-field"><label for="building">Building <span class="required-mark">*</span></label><select name="building" id="building" required><option value="">Select Building</option>{% for building in buildings %}<option value="{{ building.pk }}" {% if values.building|stringformat:'s' == building.pk|stringformat:'s' %}selected{% endif %}>{{ building.company.name }} — {{ building.work_site.name }} — {{ building.name }}</option>{% endfor %}</select>{% for e in errors.building %}<span class="security-error">{{ e }}</span>{% endfor %}</div>
+   <div class="security-field"><label for="staff_name">Security Name <span class="required-mark">*</span></label><input id="staff_name" name="staff_name" value="{{ values.staff_name }}" maxlength="150" required>{% for e in errors.staff_name %}<span class="security-error">{{ e }}</span>{% endfor %}</div>
+   <div class="security-field"><label for="designation">Designation</label><input id="designation" name="designation" value="{{ values.designation }}" maxlength="100"></div>
+   <div class="security-field"><label for="mobile">Mobile Number</label><input id="mobile" name="mobile" value="{{ values.mobile }}" maxlength="30">{% for e in errors.mobile %}<span class="security-error">{{ e }}</span>{% endfor %}</div>
+   <div class="security-field"><label for="email">Email</label><input type="email" id="email" name="email" value="{{ values.email }}" maxlength="254">{% for e in errors.email %}<span class="security-error">{{ e }}</span>{% endfor %}</div>
+   <div class="security-field"><label for="username">Login Username <span class="required-mark">*</span></label><input id="username" name="username" value="{{ values.username }}" maxlength="150" required>{% for e in errors.username %}<span class="security-error">{{ e }}</span>{% endfor %}</div>
+   <div class="security-field"><label for="password">Password {% if not is_edit %}<span class="required-mark">*</span>{% else %}(Leave blank to keep current password){% endif %}</label><input type="password" id="password" name="password" {% if not is_edit %}required{% endif %} autocomplete="new-password">{% for e in errors.password %}<span class="security-error">{{ e }}</span>{% endfor %}</div>
+  </div>
+  <label class="security-check"><input type="checkbox" name="status" {% if values.status %}checked{% endif %}> Active Security account</label>
+  <div class="security-buttons"><button class="security-submit" type="submit">Save Security</button><a class="security-cancel" href="{% url 'security_list' %}">Cancel</a></div>
+ </form>
+</div>
+{% endblock %}

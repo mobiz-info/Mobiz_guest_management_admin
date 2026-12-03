@@ -570,7 +570,7 @@ Visitor requests, tenant approval and Gate Pass management
             >
                 <i class="ph-bold ph-plus"></i>
 
-                {% if is_tenant_self_service %}
+                {% if is_security_role %}
                     Plan Guest Visit
                 {% else %}
                     Register Guest Visit
@@ -897,7 +897,7 @@ Visitor requests, tenant approval and Gate Pass management
                                             Original ID must be returned before checkout.
                                         </span>
 
-                                        {% if is_tenant_self_service %}
+                                        {% if is_security_role %}
 
                                             <form
                                                 method="post"
@@ -959,7 +959,7 @@ Visitor requests, tenant approval and Gate Pass management
                                     {% endif %}
 
 
-                                    {% if is_tenant_self_service %}
+                                    {% if is_security_role %}
 
                                         {% for issue in visit.active_tag_issues %}
 
@@ -1038,33 +1038,7 @@ Visitor requests, tenant approval and Gate Pass management
 
                                 <div class="gv-actions">
 
-                                    {% if visit.status == 'pending' and can_accept_unit_requests and visit.visit_type == 'walk_in' and visit.unit_approval_status == 'pending' %}
-
-                                        <form
-                                            method="post"
-                                            action="{% url 'guest_visit_unit_accept' visit.pk %}"
-                                        >
-                                            {% csrf_token %}
-                                            <button class="gv-approve" type="submit">
-                                                Accept for Tenant Approval
-                                            </button>
-                                        </form>
-
-                                        <form
-                                            method="post"
-                                            action="{% url 'guest_visit_deny' visit.pk %}"
-                                            onsubmit="return confirm('Cancel this walk-in request?');"
-                                        >
-                                            {% csrf_token %}
-                                            <button class="gv-deny" type="submit">
-                                                Cancel Request
-                                            </button>
-                                        </form>
-
-                                    {% endif %}
-
-
-                                    {% if visit.status == 'pending' and can_approve_visits and visit.unit_approval_status == 'approved' %}
+                                    {% if visit.status == 'pending' and visit.visit_type == 'walk_in' and can_approve_visits %}
 
                                         <form
                                             method="post"

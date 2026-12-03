@@ -24,7 +24,7 @@ from .validators import validate_mobile_number
 
 from .models import (
     Company, CompanyStaff, CompanyDesignation, WorkSite, Building, BuildingTypeMaster,
-    BuildingStaff, Floor, Unit, Tenant, TenantUnitAllocation, TenantFamilyMember, TenantStaffMember, GuestVisit, GuestVisitAccompanyingPerson, IDTag, IDTagIssue, HoldDocument,
+    BuildingStaff, Floor, Unit, Tenant, TenantUnitAllocation, TenantFamilyMember, TenantStaffMember, GuestVisit, GuestVisitAccompanyingPerson, IDTag, IDTagIssue, HoldDocument, Notification,
 )
 
 User = get_user_model()
@@ -72,13 +72,198 @@ def _field_values(request, instance, fields):
     return result
 
 
+
+
+# ============================================================
+# SUPER ADMIN SECURITY ACCOUNT MANAGEMENT
+# ============================================================
+
+@login_required
+def security_list(request):
+    if not request.user.is_superuser:
+        return HttpResponseForbidden('Only Super Admin can manage Security accounts.')
+    queryset = BuildingStaff.objects.select_related(
+        'user', 'building', 'building__company', 'building__work_site'
+    ).all()
+    search = request.GET.get('search', '').strip()
+    if search:
+        queryset = queryset.filter(
+            Q(staff_name__icontains=search) |
+            Q(user__username__icontains=search) |
+            Q(building__name__icontains=search) |
+            Q(building__company__name__icontains=search)
+        )
+    return render(request, 'operations/security/list.html', {
+        'page_obj': Paginator(queryset.order_by('building__company__name', 'building__name'), 10).get_page(request.GET.get('page')),
+        'search': search,
+    })
+
+
+@login_required
+def security_create(request):
+    if not request.user.is_superuser:
+        return HttpResponseForbidden('Only Super Admin can create Security accounts.')
+    errors = {}
+    values = {
+        'building': request.POST.get('building', ''),
+        'staff_name': request.POST.get('staff_name', ''),
+        'designation': request.POST.get('designation', 'Security'),
+        'mobile': request.POST.get('mobile', ''),
+        'email': request.POST.get('email', ''),
+        'username': request.POST.get('username', ''),
+        'status': request.method != 'POST' or 'status' in request.POST,
+    }
+    if request.method == 'POST':
+        building = Building.objects.filter(pk=values['building'], status=True).first()
+        username = values['username'].strip()
+        password = request.POST.get('password', '')
+        if not building:
+            errors['building'] = ['Select an active Building.']
+        if not values['staff_name'].strip():
+            errors['staff_name'] = ['Security staff name is required.']
+        if not username:
+            errors['username'] = ['Login username is required.']
+        elif User.objects.filter(username__iexact=username).exists():
+            errors['username'] = ['This username is already in use.']
+        if not password:
+            errors['password'] = ['Password is required.']
+        else:
+            try:
+                validate_password(password, user=User(username=username))
+            except ValidationError as exc:
+                errors['password'] = list(exc.messages)
+        if values['email'].strip():
+            from django.core.validators import validate_email
+            try:
+                validate_email(values['email'].strip())
+            except ValidationError:
+                errors['email'] = ['Enter a valid email address.']
+        if building and BuildingStaff.objects.filter(building=building).exists():
+            errors['building'] = ['A Security account is already assigned to this Building. Edit the existing account instead.']
+        if not errors:
+            with transaction.atomic():
+                account = User.objects.create_user(
+                    username=username,
+                    email=values['email'].strip(),
+                    password=password,
+                    is_active=values['status'],
+                )
+                BuildingStaff.objects.create(
+                    building=building, user=account,
+                    staff_name=values['staff_name'].strip(),
+                    designation=values['designation'].strip() or 'Security',
+                    mobile=values['mobile'].strip(),
+                    email=values['email'].strip(),
+                    status=values['status'],
+                )
+            messages.success(request, 'Security account created successfully.')
+            return redirect('security_list')
+    return render(request, 'operations/security/form.html', {
+        'title': 'Create Security Account', 'values': values, 'errors': errors,
+        'buildings': Building.objects.select_related('company', 'work_site').filter(status=True).order_by('company__name', 'name'),
+        'is_edit': False,
+    })
+
+
+@login_required
+def security_edit(request, pk):
+    if not request.user.is_superuser:
+        return HttpResponseForbidden('Only Super Admin can edit Security accounts.')
+    staff = get_object_or_404(BuildingStaff.objects.select_related('user', 'building'), pk=pk)
+    errors = {}
+    values = {
+        'building': request.POST.get('building', str(staff.building_id)),
+        'staff_name': request.POST.get('staff_name', staff.staff_name),
+        'designation': request.POST.get('designation', staff.designation),
+        'mobile': request.POST.get('mobile', staff.mobile),
+        'email': request.POST.get('email', staff.email),
+        'username': request.POST.get('username', staff.user.username),
+        'status': request.method != 'POST' or 'status' in request.POST,
+    }
+    if request.method == 'POST':
+        building = Building.objects.filter(pk=values['building'], status=True).first()
+        username = values['username'].strip()
+        password = request.POST.get('password', '')
+        if not building:
+            errors['building'] = ['Select an active Building.']
+        if not values['staff_name'].strip():
+            errors['staff_name'] = ['Security staff name is required.']
+        duplicate_user = User.objects.filter(username__iexact=username).exclude(pk=staff.user_id)
+        if not username:
+            errors['username'] = ['Login username is required.']
+        elif duplicate_user.exists():
+            errors['username'] = ['This username is already in use.']
+        if building and BuildingStaff.objects.filter(building=building).exclude(pk=staff.pk).exists():
+            errors['building'] = ['Another Security account is already assigned to this Building.']
+        if values['email'].strip():
+            from django.core.validators import validate_email
+            try:
+                validate_email(values['email'].strip())
+            except ValidationError:
+                errors['email'] = ['Enter a valid email address.']
+        if password:
+            try:
+                validate_password(password, user=staff.user)
+            except ValidationError as exc:
+                errors['password'] = list(exc.messages)
+        if not errors:
+            with transaction.atomic():
+                account = staff.user
+                account.username = username
+                account.email = values['email'].strip()
+                account.is_active = values['status']
+                if password:
+                    account.set_password(password)
+                account.save()
+                staff.building = building
+                staff.staff_name = values['staff_name'].strip()
+                staff.designation = values['designation'].strip() or 'Security'
+                staff.mobile = values['mobile'].strip()
+                staff.email = values['email'].strip()
+                staff.status = values['status']
+                staff.save()
+            messages.success(request, 'Security account updated successfully.')
+            return redirect('security_list')
+    return render(request, 'operations/security/form.html', {
+        'title': 'Edit Security Account', 'values': values, 'errors': errors,
+        'buildings': (Building.objects.select_related('company', 'work_site').filter(status=True) | Building.objects.filter(pk=staff.building_id)).distinct().order_by('company__name', 'name'),
+        'is_edit': True, 'staff': staff,
+    })
+
+
+@login_required
+def security_delete(request, pk):
+    if not request.user.is_superuser:
+        return HttpResponseForbidden('Only Super Admin can delete Security accounts.')
+    staff = get_object_or_404(BuildingStaff, pk=pk)
+    if request.method == 'POST':
+        account = staff.user
+        staff.delete()
+        account.delete()
+        messages.success(request, 'Security account deleted successfully.')
+    return redirect('security_list')
+
+
 def get_building_staff(request):
-    """Building Staff accounts are retired; no user receives this role."""
-    return None
+    """Return the active Security account assigned to the user's building."""
+    if not getattr(request, "user", None) or not request.user.is_authenticated:
+        return None
+    return (
+        BuildingStaff.objects.select_related(
+            'building', 'building__company', 'building__work_site', 'user'
+        ).filter(
+            user=request.user,
+            status=True,
+            building__status=True,
+            building__company__status=True,
+            building__work_site__status=True,
+            user__is_active=True,
+        ).first()
+    )
 
 
 def is_building_staff(request):
-    return False
+    return get_building_staff(request) is not None
 
 
 def get_user_company(request):
@@ -681,21 +866,8 @@ def _operation_form(request, instance, field_config, title, template, list_url, 
     errors, non_field_errors = {}, []
     if request.method == 'POST':
         errors, non_field_errors = _save_operation_instance(request, instance, field_config, fixed_company)
-        unit_email = (request.POST.get('email', '').strip().lower() if isinstance(instance, Unit) else '')
-        unit_mobile = (request.POST.get('mobile_number', '').strip() if isinstance(instance, Unit) else '')
-        if isinstance(instance, Unit) and not instance.pk:
-            if not unit_email:
-                errors['email'] = ['Email is required for the Unit login username.']
-            if not unit_mobile:
-                errors['mobile_number'] = ['Mobile number is required as the initial password.']
-            if unit_email and User.objects.filter(username__iexact=unit_email).exists():
-                errors['email'] = ['This email is already used by another login account.']
         if not errors and not non_field_errors:
             instance.save()
-            if isinstance(instance, Unit) and not instance.user_id:
-                account = User.objects.create_user(username=unit_email, email=unit_email, password=unit_mobile)
-                instance.user = account
-                instance.save(update_fields=['user'])
             messages.success(request, f'{title} successfully.')
             return redirect(list_url)
     context = {
@@ -841,6 +1013,17 @@ def _building_form_config(request, instance=None):
 def _building_form(request, instance, is_edit=False):
     company, companies, sites, building_types, config = _building_form_config(request, instance)
     errors, non_field_errors = {}, []
+    existing_security = (
+        BuildingStaff.objects.select_related('user').filter(building=instance).first()
+        if instance.pk else None
+    )
+    security_values = {
+        'staff_name': request.POST.get('staff_name', existing_security.staff_name if existing_security else ''),
+        'designation': request.POST.get('designation', existing_security.designation if existing_security else 'Security'),
+        'mobile': request.POST.get('mobile', existing_security.mobile if existing_security else ''),
+        'email': request.POST.get('email', existing_security.email if existing_security else ''),
+        'username': request.POST.get('email', existing_security.email if existing_security else ''),
+    }
 
     if request.method == 'POST':
         errors, non_field_errors = _save_operation_instance(
@@ -852,8 +1035,70 @@ def _building_form(request, instance, is_edit=False):
         if instance.work_site_id and instance.company_id and instance.work_site.company_id != instance.company_id:
             errors['work_site'] = ['Select a Work Site belonging to the selected Company.']
 
+        security_name = request.POST.get('staff_name', '').strip()
+        security_mobile = request.POST.get('mobile', '').strip()
+        security_email = request.POST.get('email', '').strip()
+        security_username = security_email
+        security_password = security_mobile
+        has_security_input = any([security_name, security_mobile, security_email])
+
+        if has_security_input:
+            if not security_name:
+                errors['staff_name'] = ['Security staff name is required.']
+            elif len(security_name) > 150:
+                errors['staff_name'] = ['Name must be 150 characters or fewer.']
+            if not security_mobile:
+                errors['mobile'] = ['Security mobile number is required.']
+            elif len(security_mobile) > 30:
+                errors['mobile'] = ['Mobile number must be 30 characters or fewer.']
+            if not security_email:
+                errors['email'] = ['Security email address is required.']
+            elif len(security_email) > 254:
+                errors['email'] = ['Email must be 254 characters or fewer.']
+            else:
+                try:
+                    from django.core.validators import validate_email
+                    validate_email(security_email)
+                except ValidationError:
+                    errors['email'] = ['Enter a valid email address.']
+            if security_username:
+                duplicate_users = User.objects.filter(username__iexact=security_username)
+                if existing_security:
+                    duplicate_users = duplicate_users.exclude(pk=existing_security.user_id)
+                if duplicate_users.exists():
+                    errors['email'] = ['This email address is already used by another login account.']
+
         if not errors and not non_field_errors:
-            instance.save()
+            with transaction.atomic():
+                instance.save()
+                if has_security_input:
+                    if existing_security:
+                        account = existing_security.user
+                        account.username = security_email
+                        account.email = security_email
+                        account.set_password(security_mobile)
+                        account.save()
+                        existing_security.staff_name = security_name
+                        existing_security.designation = request.POST.get('designation', 'Security').strip()
+                        existing_security.mobile = security_mobile
+                        existing_security.email = security_email
+                        existing_security.status = True
+                        existing_security.save()
+                    else:
+                        account = User.objects.create_user(
+                            username=security_email,
+                            email=security_email,
+                            password=security_mobile,
+                        )
+                        BuildingStaff.objects.create(
+                            building=instance,
+                            user=account,
+                            staff_name=security_name,
+                            designation=request.POST.get('designation', 'Security').strip() or 'Security',
+                            mobile=security_mobile,
+                            email=security_email,
+                            status=True,
+                        )
             messages.success(request, 'Building saved successfully.')
             return redirect('building_list')
 
@@ -863,7 +1108,8 @@ def _building_form(request, instance, is_edit=False):
         'is_edit': is_edit, 'values': values, 'errors': errors,
         'non_field_errors': non_field_errors, 'instance': instance,
         'companies': companies, 'work_sites': sites, 'building_types': building_types,
-        'company': company,
+        'company': company, 'security_values': security_values,
+        'has_security_account': bool(existing_security),
     }
     return render(request, 'operations/building/form.html', context)
 
@@ -2302,6 +2548,8 @@ def _save_staff_member_post(request, tenant, member):
 @login_required
 def tenant_staff_member_list(request, tenant_pk=None):
     tenant, self_service = _family_tenant_for_request(request, tenant_pk)
+    if self_service or not (request.user.is_superuser or get_building_staff(request)):
+        return HttpResponseForbidden('Household staff records are managed by Security.')
     if tenant is None:
         messages.error(request, 'Select a tenant to manage staff members.')
         return redirect('tenant_list')
@@ -2325,6 +2573,8 @@ def tenant_staff_member_list(request, tenant_pk=None):
 @login_required
 def tenant_staff_member_create(request, tenant_pk=None):
     tenant, self_service = _family_tenant_for_request(request, tenant_pk)
+    if self_service or not (request.user.is_superuser or get_building_staff(request)):
+        return HttpResponseForbidden('Household staff records are managed by Security.')
     if tenant is None:
         messages.error(request, 'Select a tenant to add staff members.')
         return redirect('tenant_list')
@@ -2343,6 +2593,8 @@ def tenant_staff_member_create(request, tenant_pk=None):
 @login_required
 def tenant_staff_member_edit(request, pk, tenant_pk=None):
     tenant, self_service = _family_tenant_for_request(request, tenant_pk)
+    if self_service or not (request.user.is_superuser or get_building_staff(request)):
+        return HttpResponseForbidden('Household staff records are managed by Security.')
     if tenant is None:
         messages.error(request, 'Select a tenant to edit staff members.')
         return redirect('tenant_list')
@@ -2361,6 +2613,8 @@ def tenant_staff_member_edit(request, pk, tenant_pk=None):
 @login_required
 def tenant_staff_member_delete(request, pk, tenant_pk=None):
     tenant, self_service = _family_tenant_for_request(request, tenant_pk)
+    if self_service or not (request.user.is_superuser or get_building_staff(request)):
+        return HttpResponseForbidden('Household staff records are managed by Security.')
     if tenant is None:
         messages.error(request, 'Select a tenant to delete staff members.')
         return redirect('tenant_list')
@@ -2370,6 +2624,97 @@ def tenant_staff_member_delete(request, pk, tenant_pk=None):
         messages.success(request, 'Staff member record deleted successfully.')
     return redirect('my_staff_members' if self_service else 'tenant_staff_member_list', **({} if self_service else {'tenant_pk': tenant.pk}))
 
+
+
+# Security-wide staff records: one list for the assigned building, without
+# navigating through an individual tenant details page.
+def _security_staff_tenants(request):
+    security = get_building_staff(request)
+    if not security:
+        return Tenant.objects.none()
+    return Tenant.objects.select_related('unit', 'unit__building', 'unit__company').filter(
+        Q(unit__building_id=security.building_id)
+        | Q(unit_allocations__released_at__isnull=True, unit_allocations__unit__building_id=security.building_id)
+    ).distinct()
+
+
+@login_required
+def security_staff_member_list(request):
+    if not get_building_staff(request):
+        return HttpResponseForbidden('Only assigned Security can access this staff list.')
+    queryset = TenantStaffMember.objects.select_related(
+        'tenant', 'unit', 'unit__building', 'unit__floor', 'unit__company'
+    ).filter(tenant__in=_security_staff_tenants(request))
+    search = request.GET.get('search', '').strip()
+    if search:
+        queryset = queryset.filter(
+            Q(name__icontains=search) | Q(designation__icontains=search)
+            | Q(mobile_number__icontains=search) | Q(email__icontains=search)
+            | Q(tenant__full_name__icontains=search)
+        )
+    page_obj = Paginator(queryset.order_by('name'), 10).get_page(request.GET.get('page'))
+    return render(request, 'operations/tenant/staff_list.html', {
+        'page_obj': page_obj, 'search': search, 'security_global': True,
+    })
+
+
+@login_required
+def security_staff_member_create(request):
+    tenants = _security_staff_tenants(request)
+    if not get_building_staff(request):
+        return HttpResponseForbidden('Only assigned Security can add staff records.')
+    tenant = tenants.filter(pk=request.POST.get('tenant') if request.method == 'POST' else request.GET.get('tenant')).first()
+    member = TenantStaffMember(tenant=tenant)
+    errors, non_field_errors = {}, []
+    if request.method == 'POST':
+        if not tenant:
+            errors['tenant'] = ['Select a tenant.']
+        else:
+            errors, non_field_errors = _save_staff_member_post(request, tenant, member)
+        if not errors and not non_field_errors:
+            messages.success(request, 'Staff member added successfully.')
+            return redirect('security_staff_member_list')
+    context = _staff_member_context(request, tenant, member, errors, non_field_errors, False) if tenant else {
+        'tenant': None, 'member': member, 'values': {
+            'name': request.POST.get('name', ''), 'designation': request.POST.get('designation', ''),
+            'mobile_number': request.POST.get('mobile_number', ''), 'email': request.POST.get('email', ''),
+            'address': request.POST.get('address', ''), 'unit_id': request.POST.get('unit', ''), 'status': True,
+        }, 'units': Unit.objects.none(), 'dial_code': '', 'tenant_dial_code': '',
+        'designations': [], 'errors': errors, 'non_field_errors': non_field_errors,
+        'self_service': False, 'title': 'Add Staff Member',
+    }
+    context.update({'security_global': True, 'available_tenants': tenants})
+    return render(request, 'operations/tenant/staff_form.html', context)
+
+
+@login_required
+def security_staff_member_edit(request, pk):
+    tenants = _security_staff_tenants(request)
+    if not get_building_staff(request):
+        return HttpResponseForbidden('Only assigned Security can edit staff records.')
+    member = get_object_or_404(TenantStaffMember.objects.filter(tenant__in=tenants), pk=pk)
+    tenant = member.tenant
+    errors, non_field_errors = {}, []
+    if request.method == 'POST':
+        errors, non_field_errors = _save_staff_member_post(request, tenant, member)
+        if not errors and not non_field_errors:
+            messages.success(request, 'Staff member updated successfully.')
+            return redirect('security_staff_member_list')
+    context = _staff_member_context(request, tenant, member, errors, non_field_errors, False)
+    context.update({'security_global': True, 'available_tenants': tenants})
+    return render(request, 'operations/tenant/staff_form.html', context)
+
+
+@login_required
+def security_staff_member_delete(request, pk):
+    tenants = _security_staff_tenants(request)
+    if not get_building_staff(request):
+        return HttpResponseForbidden('Only assigned Security can delete staff records.')
+    member = get_object_or_404(TenantStaffMember.objects.filter(tenant__in=tenants), pk=pk)
+    if request.method == 'POST':
+        member.delete()
+        messages.success(request, 'Staff member record deleted successfully.')
+    return redirect('security_staff_member_list')
 
 
 # ============================================================
@@ -2386,7 +2731,6 @@ def _guest_visit_tenant_queryset(request):
     ))
 
     tenant_profile = getattr(request.user, 'tenant_profile', None)
-    unit_profile = Unit.objects.filter(user=request.user, status=True).first()
     is_staff_role = (
         request.user.is_superuser
         or get_building_staff(request) is not None
@@ -2397,10 +2741,6 @@ def _guest_visit_tenant_queryset(request):
 
     if tenant_profile and not is_staff_role:
         return queryset.filter(pk=tenant_profile.pk, status=True)
-
-    unit_profile = Unit.objects.filter(user=request.user, status=True).first()
-    if unit_profile and not is_staff_role:
-        return queryset.filter(status=True, unit_allocations__unit=unit_profile, unit_allocations__released_at__isnull=True).distinct()
 
     if request.user.is_superuser:
         return queryset.filter(status=True)
@@ -2437,9 +2777,8 @@ def guest_visit_list(request):
             user=request.user, status=True, company__status=True
         ).exists()
     )
-    unit_profile = Unit.objects.filter(user=request.user, status=True).first()
     is_tenant_self_service = bool(tenant_profile and not is_staff_role)
-    is_unit_self_service = bool(unit_profile and not is_staff_role)
+    is_security_role = bool(get_building_staff(request) and not is_tenant_self_service)
     visits = GuestVisit.objects.select_related(
         'tenant', 'tenant__user', 'unit', 'unit__building', 'unit__company',
         'purpose_of_visit', 'created_by', 'checked_in_by', 'checked_out_by',
@@ -2452,8 +2791,6 @@ def guest_visit_list(request):
         if not tenant_profile.status:
             return HttpResponseForbidden('Your tenant account is inactive.')
         visits = visits.filter(tenant=tenant_profile)
-    elif is_unit_self_service:
-        visits = visits.filter(unit=unit_profile)
     else:
         scoped_tenants = _guest_visit_tenant_queryset(request).values_list('pk', flat=True)
         visits = visits.filter(tenant_id__in=scoped_tenants)
@@ -2478,12 +2815,13 @@ def guest_visit_list(request):
         'page_obj': page_obj,
         'search': search,
         'is_tenant_self_service': is_tenant_self_service,
-        'is_unit_self_service': is_unit_self_service,
+        'is_unit_self_service': False,
+        'is_security_role': is_security_role,
         'is_staff_role': is_staff_role,
-        'can_manage_checkin': bool(is_staff_role or is_tenant_self_service),
-        'can_create_visit': bool(is_staff_role or is_tenant_self_service or is_unit_self_service),
+        'can_manage_checkin': bool(request.user.is_superuser or get_building_staff(request)),
+        'can_create_visit': bool(is_staff_role or is_tenant_self_service),
         'can_approve_visits': bool(is_tenant_self_service or request.user.is_superuser),
-        'can_accept_unit_requests': bool(is_unit_self_service or request.user.is_superuser),
+        'can_accept_unit_requests': False,
         'today': timezone.localdate(),
     })
 
@@ -2502,24 +2840,16 @@ def guest_visit_create(request):
         or get_building_staff(request) is not None
         or CompanyStaff.objects.filter(user=request.user, status=True, company__status=True).exists()
     )
-    unit_profile = Unit.objects.filter(user=request.user, status=True).first()
+    building_staff = get_building_staff(request)
     is_tenant_self_service = bool(tenant_profile and not is_staff_role)
-    is_unit_self_service = bool(unit_profile and not is_staff_role)
+    is_security_role = bool(building_staff and not is_tenant_self_service)
     if is_tenant_self_service and not tenant_profile.status:
         return HttpResponseForbidden('Your tenant account is inactive.')
-    if not is_staff_role and not is_tenant_self_service and not is_unit_self_service:
+    if not is_staff_role and not is_tenant_self_service:
         messages.error(request, 'You do not have permission to register a guest visit.')
         return redirect('guest_visit_list')
 
     tenants = _guest_visit_tenant_queryset(request).order_by('full_name')
-    if is_unit_self_service:
-        # A Unit login already identifies the destination. Only tenants currently
-        # allocated to this Unit may be selected for the approval notification.
-        tenants = tenants.filter(
-            unit_allocations__unit=unit_profile,
-            unit_allocations__released_at__isnull=True,
-            status=True,
-        ).distinct().order_by('full_name')
     purposes = PurposeOfVisit.objects.filter(status=True).order_by('name')
     errors, non_field_errors = {}, []
     accompanying_names = request.POST.getlist('accompanying_name') if request.method == 'POST' else ['']
@@ -2539,7 +2869,7 @@ def guest_visit_create(request):
         'purpose_of_visit': request.POST.get('purpose_of_visit', ''),
         'unit': request.POST.get('unit', ''),
         'building': request.POST.get('building', ''),
-        'visit_type': request.POST.get('visit_type', GuestVisit.TYPE_ADVANCE),
+        'visit_type': request.POST.get('visit_type', GuestVisit.TYPE_WALK_IN if is_security_role else GuestVisit.TYPE_ADVANCE),
         'vehicle_details': request.POST.get('vehicle_details', ''),
         'visit_date': request.POST.get('visit_date', timezone.localdate().isoformat()),
         'visit_time': request.POST.get('visit_time', ''),
@@ -2553,34 +2883,24 @@ def guest_visit_create(request):
         else:
             tenant = _related(Tenant, values['tenant'], 'tenant', errors, queryset=tenants)
 
+        if is_security_role:
+            values['visit_type'] = GuestVisit.TYPE_WALK_IN
         if values['visit_type'] not in {GuestVisit.TYPE_ADVANCE, GuestVisit.TYPE_WALK_IN}:
             errors['visit_type'] = ['Select a valid visit type.']
-        if is_unit_self_service and values['visit_type'] != GuestVisit.TYPE_ADVANCE:
-            errors['visit_type'] = ['Unit accounts can create Advance Guest Visit requests only.']
+        if is_security_role and values['visit_type'] != GuestVisit.TYPE_WALK_IN:
+            errors['visit_type'] = ['Security can register Walk-in Guest requests only.']
+        if is_tenant_self_service and values['visit_type'] != GuestVisit.TYPE_ADVANCE:
+            errors['visit_type'] = ['Tenants can create Advance Guest Visits only.']
 
         purpose = _related(PurposeOfVisit, values['purpose_of_visit'], 'purpose_of_visit', errors, queryset=purposes)
         unit = None
         building = None
-        if is_unit_self_service:
-            # Never trust Building/Unit values submitted by the browser for a
-            # Unit account: derive both from the authenticated Unit profile.
-            unit = unit_profile
-            building = unit_profile.building
-            if tenant and not TenantUnitAllocation.objects.filter(
-                tenant=tenant,
-                unit=unit_profile,
-                released_at__isnull=True,
-            ).exists():
-                errors['tenant'] = ['Select a tenant currently allocated to this Unit.']
-                tenant = None
-        elif tenant:
+        if tenant:
             tenant_units = Unit.objects.filter(
                 tenant_allocations__tenant=tenant,
                 tenant_allocations__released_at__isnull=True,
                 status=True,
             ).distinct()
-            if is_unit_self_service:
-                tenant_units = tenant_units.filter(pk=unit_profile.pk)
             building_staff = get_building_staff(request)
             if building_staff:
                 tenant_units = tenant_units.filter(building_id=building_staff.building_id)
@@ -2655,15 +2975,24 @@ def guest_visit_create(request):
             errors['vehicle_details'] = ['Vehicle details must be 150 characters or fewer.']
 
         if not errors and tenant and purpose and unit:
-            # Advance requests originate from the Unit and await Tenant approval.
-            # Walk-in requests originate from the Tenant and await Unit acceptance,
-            # followed by Tenant approval before a Gate Pass can be generated.
-            auto_approve_walk_in = False
+            # Advance visits are created by the Tenant and are approved immediately.
+            # Walk-in visits are registered by Security and await Tenant approval.
+            is_advance_tenant_request = (
+                is_tenant_self_service and values['visit_type'] == GuestVisit.TYPE_ADVANCE
+            )
             gate_pass_code = None
-            approved_at = None
-            status = GuestVisit.STATUS_PENDING
+            approved_at = timezone.now() if is_advance_tenant_request else None
+            status = GuestVisit.STATUS_APPROVED if is_advance_tenant_request else GuestVisit.STATUS_PENDING
+            if is_advance_tenant_request:
+                for _ in range(10):
+                    candidate = f"ENT-{timezone.localdate():%Y%m%d}-{secrets.token_hex(3).upper()}"
+                    if not GuestVisit.objects.filter(gate_pass_code=candidate).exists():
+                        gate_pass_code = candidate
+                        break
+                if not gate_pass_code:
+                    errors['__all__'] = ['Could not generate a Gate Pass. Please retry.']
 
-            if not non_field_errors:
+            if not errors and not non_field_errors:
                 guest_photo = request.FILES.get('guest_photo')
                 webcam_photo = request.POST.get('webcam_photo', '').strip()
                 if webcam_photo:
@@ -2691,13 +3020,10 @@ def guest_visit_create(request):
                     visit_time=visit_time,
                     notes=values['notes'].strip(),
                     status=status,
-                    unit_approval_status=(
-                        GuestVisit.STATUS_APPROVED
-                        if (is_unit_self_service and values['visit_type'] == GuestVisit.TYPE_ADVANCE)
-                        or (is_tenant_self_service and values['visit_type'] == GuestVisit.TYPE_ADVANCE)
-                        else GuestVisit.STATUS_PENDING
-                    ),
-                    tenant_approval_status=(GuestVisit.STATUS_PENDING),
+                    # Security has registered the destination for walk-in visits.
+                    # Advance visits created by the Tenant are already approved.
+                    unit_approval_status=GuestVisit.STATUS_APPROVED if is_security_role or is_advance_tenant_request else GuestVisit.STATUS_PENDING,
+                    tenant_approval_status=GuestVisit.STATUS_APPROVED if is_advance_tenant_request else GuestVisit.STATUS_PENDING,
                     approved_at=approved_at,
                     gate_pass_code=gate_pass_code,
                     created_by=request.user,
@@ -2709,12 +3035,21 @@ def guest_visit_create(request):
                         GuestVisitAccompanyingPerson(guest_visit=visit, name=name, mobile_number=mobile)
                         for name, mobile in valid_companions
                     ])
-                    if is_unit_self_service:
-                        messages.success(request, 'Advance guest request sent to the Tenant for approval.')
+                    if is_security_role and tenant.user_id:
+                        Notification.objects.create(
+                            recipient=tenant.user,
+                            sender=request.user,
+                            visit=visit,
+                            title='New Walk-in Guest Request',
+                            message=f'Security registered {visit.guest_name} for {unit.name}. Please approve or reject this guest visit.',
+                            notification_type=Notification.TYPE_WALK_IN_REQUEST,
+                        )
+                    if is_security_role:
+                        messages.success(request, 'Walk-in guest request sent to the Tenant for approval.')
                     elif is_tenant_self_service and values['visit_type'] == GuestVisit.TYPE_ADVANCE:
-                        messages.success(request, 'Advance guest visit request created. Please approve it to generate the Gate Pass.')
+                        messages.success(request, 'Advance guest visit approved. Gate Pass generated successfully.')
                     elif is_tenant_self_service:
-                        messages.success(request, 'Walk-in request sent to the Unit for acceptance.')
+                        messages.success(request, 'Walk-in guest request created.')
                     else:
                         messages.success(request, 'Guest visit request created successfully.')
                     return redirect('guest_visit_list')
@@ -2738,7 +3073,7 @@ def guest_visit_create(request):
                 continue
             key = (tenant_item.pk, building.pk)
             if key not in seen_building_ids:
-                allocated_buildings.append({'id': building.pk, 'name': building.name, 'tenant_id': tenant_item.pk})
+                allocated_buildings.append({'id': building.pk, 'name': building.name, 'tenant_id': tenant_item.pk, 'dial_code': get_company_dial_code(building.company)})
                 seen_building_ids.add(key)
 
     return render(request, 'operations/guest_visit/form.html', {
@@ -2746,10 +3081,11 @@ def guest_visit_create(request):
         'tenants': tenants,
         'allocated_buildings': allocated_buildings,
         'is_tenant_self_service': is_tenant_self_service,
-        'is_unit_self_service': is_unit_self_service,
+        'is_unit_self_service': False,
+        'is_security_role': is_security_role,
         'is_staff_role': is_staff_role,
         'self_service_tenant': tenant_profile if is_tenant_self_service else None,
-        'dial_code': get_company_dial_code(unit_profile.company) if is_unit_self_service and unit_profile else '',
+        'dial_code': get_company_dial_code(building_staff.building.company) if is_security_role else '',
         'purposes': purposes,
         'values': values,
         'errors': errors,
@@ -2764,7 +3100,6 @@ def _get_authorized_guest_visit(request, pk):
         pk=pk,
     )
     tenant_profile = getattr(request.user, 'tenant_profile', None)
-    unit_profile = Unit.objects.filter(user=request.user, status=True).first()
     is_staff_role = (
         request.user.is_superuser
         or get_building_staff(request) is not None
@@ -2780,12 +3115,6 @@ def _get_authorized_guest_visit(request, pk):
             from django.http import Http404
             raise Http404
         return visit, True
-
-    if unit_profile and not is_staff_role:
-        if visit.unit_id != unit_profile.pk:
-            from django.http import Http404
-            raise Http404
-        return visit, False
 
     if request.user.is_superuser:
         return visit, False
@@ -2817,13 +3146,12 @@ def guest_visit_approve(request, pk):
     if self_service and (not tenant_profile or visit.tenant_id != tenant_profile.pk):
         return HttpResponseForbidden('You cannot approve this visit.')
 
+    if visit.visit_type != GuestVisit.TYPE_WALK_IN:
+        messages.error(request, 'Advance visits created by the Tenant are approved automatically.')
+        return redirect('guest_visit_list')
     if visit.status != GuestVisit.STATUS_PENDING:
         messages.warning(request, 'This visit has already been processed.')
         return redirect('guest_visit_list')
-    if visit.unit_approval_status != GuestVisit.STATUS_APPROVED:
-        messages.error(request, 'The Unit must accept this walk-in request before Tenant approval.')
-        return redirect('guest_visit_list')
-
     with transaction.atomic():
         visit = GuestVisit.objects.select_for_update().get(pk=visit.pk)
         if visit.status != GuestVisit.STATUS_PENDING:
@@ -2852,18 +3180,7 @@ def guest_visit_approve(request, pk):
 
 @login_required
 def guest_visit_unit_accept(request, pk):
-    visit, _ = _get_authorized_guest_visit(request, pk)
-    unit_profile = Unit.objects.filter(user=request.user, status=True).first()
-    if request.method != 'POST':
-        return redirect('guest_visit_list')
-    if not (request.user.is_superuser or (unit_profile and unit_profile.pk == visit.unit_id)):
-        return HttpResponseForbidden('Only the requested Unit can accept this walk-in request.')
-    if visit.visit_type != GuestVisit.TYPE_WALK_IN or visit.status != GuestVisit.STATUS_PENDING:
-        messages.error(request, 'Only pending walk-in requests can be accepted by the Unit.')
-        return redirect('guest_visit_list')
-    visit.unit_approval_status = GuestVisit.STATUS_APPROVED
-    visit.save(update_fields=['unit_approval_status', 'updated_at'])
-    messages.success(request, 'Walk-in request accepted. It is now waiting for Tenant approval.')
+    messages.error(request, 'Unit accounts are no longer used. The assigned Tenant approves walk-in guest requests.')
     return redirect('guest_visit_list')
 
 
@@ -2874,28 +3191,14 @@ def guest_visit_deny(request, pk):
         return redirect('guest_visit_list')
 
     tenant_profile = getattr(request.user, 'tenant_profile', None)
-    unit_profile = Unit.objects.filter(user=request.user, status=True).first()
-    is_unit_request = bool(unit_profile and not request.user.is_superuser)
-
-    if is_unit_request:
-        if visit.unit_id != unit_profile.pk or visit.visit_type != GuestVisit.TYPE_WALK_IN:
-            return HttpResponseForbidden('You can cancel only walk-in requests sent to your Unit.')
-        if visit.status != GuestVisit.STATUS_PENDING or visit.unit_approval_status != GuestVisit.STATUS_PENDING:
-            messages.warning(request, 'This walk-in request has already been processed.')
-            return redirect('guest_visit_list')
-        visit.unit_approval_status = GuestVisit.STATUS_DENIED
-        visit.status = GuestVisit.STATUS_DENIED
-        visit.gate_pass_code = None
-        visit.approved_at = None
-        visit.save(update_fields=['unit_approval_status', 'status', 'gate_pass_code', 'approved_at', 'updated_at'])
-        messages.success(request, 'Walk-in request cancelled by the Unit.')
-        return redirect('guest_visit_list')
-
     if not self_service and not request.user.is_superuser:
         messages.error(request, 'Only the assigned tenant or Super Admin can deny this visit.')
         return redirect('guest_visit_list')
     if self_service and (not tenant_profile or visit.tenant_id != tenant_profile.pk):
         return HttpResponseForbidden('You cannot deny this visit.')
+    if visit.visit_type != GuestVisit.TYPE_WALK_IN:
+        messages.error(request, 'Advance visits created by the Tenant cannot be denied.')
+        return redirect('guest_visit_list')
     if visit.status != GuestVisit.STATUS_PENDING:
         messages.warning(request, 'This visit has already been processed.')
         return redirect('guest_visit_list')
@@ -2965,17 +3268,9 @@ def guest_visit_check_in(request, pk):
 
     visit, self_service = _get_authorized_guest_visit(request, pk)
 
-    is_staff_role = (
-        request.user.is_superuser
-        or get_building_staff(request) is not None
-        or CompanyStaff.objects.filter(
-            user=request.user,
-            status=True,
-            company__status=True
-        ).exists()
-    )
+    is_staff_role = bool(request.user.is_superuser or get_building_staff(request) is not None)
 
-    if not (is_staff_role or self_service):
+    if not is_staff_role:
         return HttpResponseForbidden(
             'You do not have permission to check this guest in.'
         )
@@ -3169,13 +3464,8 @@ def guest_visit_check_out(request, pk):
     if request.method != 'POST':
         return redirect('guest_visit_list')
     visit, self_service = _get_authorized_guest_visit(request, pk)
-    is_staff_role = (
-        request.user.is_superuser
-        or get_building_staff(request) is not None
-        or CompanyStaff.objects.filter(user=request.user, status=True, company__status=True).exists()
-    )
-    # Tenant users may record check-out for their own guest visits; staff remain scoped by _get_authorized_guest_visit.
-    if not (is_staff_role or self_service):
+    is_staff_role = bool(request.user.is_superuser or get_building_staff(request) is not None)
+    if not is_staff_role:
         return HttpResponseForbidden('You do not have permission to check this guest out.')
     if not visit.checked_in_at:
         messages.error(request, 'Check-in must be recorded before check-out.')
@@ -3254,11 +3544,8 @@ def guest_visit_id_return(request, pk):
         return redirect('guest_visit_list')
 
     visit, self_service = _get_authorized_guest_visit(request, pk)
-    tenant_profile = getattr(request.user, 'tenant_profile', None)
-    # Only the assigned Tenant can record the physical return from the Guest Visit page.
-    # Super Admin / Company Staff / Building Staff do not get a return action here.
-    if not tenant_profile or not tenant_profile.status or visit.tenant_id != tenant_profile.pk:
-        return HttpResponseForbidden('Only the assigned tenant can record the original ID return.')
+    if not (request.user.is_superuser or get_building_staff(request)):
+        return HttpResponseForbidden('Only Security can record the original ID return.')
 
     if not visit.id_received_at:
         messages.error(request, 'The guest original ID has not been received by Security.')
@@ -3267,11 +3554,30 @@ def guest_visit_id_return(request, pk):
         messages.warning(request, 'The guest original ID has already been returned.')
         return redirect('guest_visit_list')
 
-    now = timezone.now()
-    visit.id_returned_at = now
-    visit.id_returned_by = request.user
-    visit.save(update_fields=['id_returned_at', 'id_returned_by', 'updated_at'])
-    messages.success(request, f'Original ID {visit.id_number} return recorded.')
+    # Lock and update the database row so the subsequent checkout request
+    # always sees the persisted ID-return timestamp.
+    with transaction.atomic():
+        locked_visit = GuestVisit.objects.select_for_update().get(pk=visit.pk)
+        if not locked_visit.id_received_at:
+            messages.error(request, 'The guest original ID has not been received by Security.')
+            return redirect('guest_visit_list')
+        if locked_visit.id_returned_at:
+            messages.warning(request, 'The guest original ID has already been returned.')
+            return redirect('guest_visit_list')
+        now = timezone.now()
+        updated_count = GuestVisit.objects.filter(
+            pk=locked_visit.pk,
+            id_returned_at__isnull=True,
+        ).update(
+            id_returned_at=now,
+            id_returned_by=request.user,
+            updated_at=now,
+        )
+        if updated_count != 1:
+            messages.error(request, 'Original ID return could not be recorded. Please refresh and try again.')
+            return redirect('guest_visit_list')
+
+    messages.success(request, f'Original ID {visit.id_number} return recorded. You can now return issued ID tags and complete check-out.')
     return redirect('guest_visit_list')
 
 
@@ -3485,6 +3791,8 @@ def id_tag_master_delete(request, pk):
 
 @login_required
 def hold_document_list(request):
+    if not (request.user.is_superuser or get_building_staff(request)):
+        return HttpResponseForbidden('Hold Documents are managed by Security.')
     documents = HoldDocument.objects.select_related(
         'visit', 'visit__tenant', 'visit__unit', 'visit__unit__building',
         'received_by', 'collected_by'
@@ -3534,6 +3842,8 @@ def hold_document_list(request):
 
 @login_required
 def hold_document_create(request):
+    if not (request.user.is_superuser or get_building_staff(request)):
+        return HttpResponseForbidden('Only Security can manage Hold Documents.')
     scoped_tenants = _guest_visit_tenant_queryset(
         request
     ).values_list('pk', flat=True)
@@ -3674,6 +3984,8 @@ def hold_document_create(request):
 
 @login_required
 def hold_document_collect(request, pk):
+    if not (request.user.is_superuser or get_building_staff(request)):
+        return HttpResponseForbidden('Only Security can manage Hold Documents.')
     if request.method != 'POST':
         return redirect('hold_document_list')
     document = get_object_or_404(HoldDocument.objects.select_related('visit'), pk=pk)
@@ -3754,11 +4066,11 @@ def floor_options(request):
 @login_required
 def id_tag_return(request, issue_pk):
     if request.method != 'POST':
-        return redirect('reports_home')
+        return redirect('guest_visit_list')
 
-    tenant_profile = getattr(request.user, 'tenant_profile', None)
-    if not tenant_profile or not tenant_profile.status:
-        return HttpResponseForbidden('Only the assigned tenant can record ID tag returns.')
+    building_staff = get_building_staff(request)
+    if not (request.user.is_superuser or building_staff):
+        return HttpResponseForbidden('Only Security can record ID tag returns.')
 
     with transaction.atomic():
         issue = get_object_or_404(
@@ -3768,8 +4080,8 @@ def id_tag_return(request, issue_pk):
             pk=issue_pk,
         )
 
-        if issue.visit.tenant_id != tenant_profile.pk:
-            return HttpResponseForbidden('You can return tags only for your own guest visits.')
+        if building_staff and issue.visit.unit.building_id != building_staff.building_id:
+            return HttpResponseForbidden('You can return tags only for visits in your assigned Building.')
 
         if issue.status == IDTagIssue.STATUS_ISSUED:
             now = timezone.now()
@@ -3787,5 +4099,5 @@ def id_tag_return(request, issue_pk):
         else:
             messages.warning(request, 'This ID tag issue is already closed.')
 
-    return redirect('report_detail', report_type='id-card-report')
+    return redirect('guest_visit_list')
 

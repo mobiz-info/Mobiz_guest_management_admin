@@ -52,6 +52,8 @@ from api.views import (
     TenantVisitDetailAPIView,
 
     # Security Services
+    SecurityTenantListAPIView,
+    SecurityWalkInVisitCreateAPIView,
     SecurityVerifyGatePassAPIView,
     SecurityCheckInAPIView,
     SecurityCheckOutAPIView,
@@ -114,6 +116,8 @@ urlpatterns = [
     path('tenant/auth/login/', TenantLoginAPIView.as_view(), name='api_tenant_login'),
     path('security/auth/login/', SecurityLoginAPIView.as_view(), name='api_security_login'),
     path('security/auth/me/', SecurityMeAPIView.as_view(), name='api_security_me'),
+    path('security/tenants/', SecurityTenantListAPIView.as_view(), name='api_security_tenants'),
+    path('security/guest-visits/walk-in/', SecurityWalkInVisitCreateAPIView.as_view(), name='api_security_walk_in_create'),
     path('tenant/auth/me/', TenantMeAPIView.as_view(), name='api_tenant_me'),
     path('tenant/profile/', TenantProfileUpdateAPIView.as_view(), name='api_tenant_profile'),
     path('tenant/units/', TenantUnitsAPIView.as_view(), name='api_tenant_units'),
@@ -143,6 +147,10 @@ urlpatterns = [
     path('security/return-id-tag/', SecurityReturnIdTagAPIView.as_view(), name='api_security_return_id_tag'),
     path('security/visitors/active/', SecurityActiveVisitorsAPIView.as_view(), name='api_security_active_visitors'),
     path('security/visitors/history/', SecurityVisitorHistoryAPIView.as_view(), name='api_security_visitor_history'),
+    path('security/notifications/', NotificationListAPIView.as_view(), name='api_security_notifications'),
+    path('security/notifications/unread-count/', NotificationUnreadCountAPIView.as_view(), name='api_security_notifications_unread_count'),
+    path('security/notifications/<int:pk>/read/', NotificationMarkReadAPIView.as_view(), name='api_security_notification_mark_read'),
+    path('security/notifications/mark-all-read/', NotificationMarkAllReadAPIView.as_view(), name='api_security_notifications_mark_all_read'),
 
     # Master routes
     path('', include(router.urls)),

@@ -1,765 +1,239 @@
-# Mobiz Guest Management — Mobile Application Backend APIs Documentation
+# Mobiz Guest Management — Tenant & Building Security Mobile API Guide
 
-This document describes all RESTful backend JSON APIs for the **Householder Mobile Application**, the **Tenant Mobile Application**, and the **Security-Related Services** (reusing the Tenant account) in the Mobiz Guest Management system.
+This guide describes the API workflow implemented for the **Tenant Mobile App** and **Building Security Mobile App**.
 
----
+## 1. Server and authentication
 
-## 1. Overview & General Architecture
+- Base URL: `http(s)://<your-server-host>/api/`
+- Swagger UI: `http(s)://<your-server-host>/api/docs/`
+- OpenAPI JSON: `http(s)://<your-server-host>/api/schema/`
+- Authentication: JWT Bearer token.
+- Header for protected requests: `Authorization: Bearer <access_token>`
+- JSON requests: `Content-Type: application/json`
+- For guest photo uploads, send `multipart/form-data`.
 
-### Base URL
-All API endpoints are mounted under the `/api/` prefix.
+The schema builds its server URL from the incoming request host. Use the exact base URL shown by the deployed `/api/schema/` response. Do not assume port `8084` or port `80`; confirm which port/reverse-proxy route is configured on the server.
 
-### Interactive Swagger UI & OpenAPI Specification
-- **Interactive Swagger UI**: `http://127.0.0.1:8000/api/docs/`
-- **OpenAPI 3.0.3 Schema (JSON)**: `http://127.0.0.1:8000/api/schema/`
-
-### Authentication & Headers
-All private endpoints require JWT Bearer authentication or session authentication.
-For mobile apps, pass the JWT access token in the `Authorization` header:
-```http
-Authorization: Bearer <access_token>
-Content-Type: application/json
-```
-
-### Standard JSON Response Envelope
-All API endpoints return standard, structured JSON responses.
-
-#### Success Envelope (`200 OK`, `201 Created`):
+Most Mobiz endpoints return:
 ```json
 {
   "success": true,
-  "message": "Operation successful description",
-  "data": { ... }
+  "message": "Operation successful.",
+  "data": {}
 }
 ```
-
-#### Error Envelope (`400 Bad Request`, `401 Unauthorized`, `403 Forbidden`, `404 Not Found`):
+Validation and business errors generally return:
 ```json
 {
   "success": false,
-  "message": "Description of error",
+  "message": "Request could not be completed.",
   "errors": {
-    "field_name": ["Specific validation error message."]
+    "field_name": ["Reason"]
   }
 }
 ```
 
----
+## 2. Login
 
-## 2. Common & Authentication APIs
+### Tenant login
+`POST /tenant/auth/login/`
 
-### 2.1 Unified Login
-- **Endpoint URL**: `/api/auth/login/`
-- **HTTP Method**: `POST`
-- **Purpose**: Authenticates any authorized user (Super Admin, Company Admin, Householder / Unit, Tenant) and returns JWT access and refresh tokens along with user and profile metadata.
-- **Authentication**: None (Public)
-- **Required Request Fields**:
-  - `username` (string): Username or email address
-  - `password` (string): Account password
-- **Sample Request**:
-  ```json
-  {
-    "username": "unit101",
-    "password": "Password123!"
-  }
-  ```
-- **Sample Response (200 OK)**:
-  ```json
-  {
-    "success": true,
-    "message": "Login successful.",
-    "data": {
-      "access": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-      "refresh": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-      "user": {
-        "id": 5,
-        "username": "unit101",
-        "email": "unit101@alpha.com",
-        "first_name": "",
-        "last_name": "",
-        "role": "householder",
-        "role_name": "Householder",
-        "company_id": 1,
-        "building_id": 1,
-        "unit": {
-          "id": 1,
-          "name": "101",
-          "building_name": "Alpha Tower",
-          "company_name": "Alpha Properties"
-        }
-      }
-    }
-  }
-  ```
-- **Possible Error Responses**:
-  - `400 Bad Request`: `{"success": false, "message": "Invalid credentials format.", "errors": {"username": ["This field is required."]}}`
-  - `401 Unauthorized`: `{"success": false, "message": "Invalid username or password.", "errors": {"detail": ["Invalid username or password."]}}`
-  - `403 Forbidden`: `{"success": false, "message": "Your account is not authorized or has no active profile.", "errors": {"detail": [...]}}`
+### Security login
+`POST /security/auth/login/`
 
-### 2.2 Token Refresh
-- **Endpoint URL**: `/api/auth/token/refresh/`
-- **HTTP Method**: `POST`
-- **Purpose**: Refreshes an expired JWT access token using a valid refresh token.
-- **Authentication**: None (Public)
-- **Required Request Fields**:
-  - `refresh` (string): Valid JWT refresh token
-- **Sample Request**:
-  ```json
-  {
-    "refresh": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-  }
-  ```
-- **Sample Response (200 OK)**:
-  ```json
-  {
-    "access": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-  }
-  ```
+Both accept:
+```json
+{
+  "username": "account-username-or-email",
+  "password": "account-password"
+}
+```
 
-### 2.3 Current User Info
-- **Endpoint URL**: `/api/auth/me/`
-- **HTTP Method**: `GET`
-- **Purpose**: Retrieves basic user details and assigned role.
-- **Authentication**: `Bearer <token>`
+Successful login returns `data.access`, `data.refresh`, and `data.user`. Store the access token securely on the device. Send it in the Bearer header for all protected endpoints. Refresh an expired access token using `POST /auth/token/refresh/` with:
+```json
+{"refresh": "<refresh-token>"}
+```
 
----
+Use the role-specific login endpoint. Tenant credentials must not be used for Security login and Security credentials must not be used for Tenant login.
 
-## 3. Householder Mobile Application APIs
+## 3. Tenant Mobile App
 
-These endpoints are strictly protected by `IsHouseholder` and scoped to the authenticated Householder's Unit.
+All Tenant endpoints below require a Tenant JWT. Records are scoped to the authenticated Tenant and their active unit allocations.
 
-### 3.1 Householder Login
-- **Endpoint URL**: `/api/householder/auth/login/`
-- **HTTP Method**: `POST`
-- **Purpose**: Dedicated login for Householder (Unit) accounts. Rejects logins from Tenant or unauthorized roles.
-- **Authentication**: None (Public)
-- **Required Request Fields**: `username`, `password`
-- **Sample Request**:
-  ```json
-  {
-    "username": "unit101",
-    "password": "Password123!"
-  }
-  ```
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/tenant/auth/me/` | Tenant profile |
+| PATCH | `/tenant/profile/` | Update profile |
+| GET | `/tenant/units/` | Active allocated units |
+| GET | `/tenant/dashboard/` | Dashboard statistics |
+| POST | `/tenant/guest-visits/advance/` | Create advance booking |
+| GET | `/tenant/guest-visits/` | List own guest visits |
+| GET | `/tenant/guest-visits/pending-approvals/` | Pending requests awaiting Tenant action |
+| POST | `/tenant/guest-visits/{id}/approve/` | Approve a walk-in |
+| POST | `/tenant/guest-visits/{id}/reject/` | Reject a walk-in |
+| GET | `/tenant/guest-visits/{id}/` | Visit details |
+| GET | `/tenant/guest-visits/history/` | Visit history |
+| GET | `/tenant/gate-passes/` | Own approved Gate Passes |
+| GET | `/tenant/gate-passes/{id}/` | Gate Pass details by ID |
+| GET | `/tenant/gate-passes/by-code/{code}/` | Gate Pass details by code |
+| GET | `/tenant/visitors/active/` | Active visitors |
+| GET | `/tenant/notifications/` | Notifications |
+| GET | `/tenant/notifications/unread-count/` | Unread count |
+| POST | `/tenant/notifications/{id}/read/` | Mark one notification read |
+| POST | `/tenant/notifications/mark-all-read/` | Mark all notifications read |
 
-### 3.2 Householder Profile
-- **Endpoint URL**: `/api/householder/auth/me/`
-- **HTTP Method**: `GET`
-- **Purpose**: Retrieve profile information for the authenticated Householder.
-- **Authentication**: `Bearer <token>`
-- **Sample Response (200 OK)**:
-  ```json
-  {
-    "success": true,
-    "message": "Householder profile retrieved.",
-    "data": {
-      "user_id": 5,
-      "username": "unit101",
-      "unit_id": 1,
-      "unit_name": "101",
-      "unit_type": "flat",
-      "unit_type_display": "Flat",
-      "email": "unit101@alpha.com",
-      "mobile_number": "9876543210",
-      "building_name": "Alpha Tower",
-      "company_name": "Alpha Properties"
-    }
-  }
-  ```
+### Advance guest booking
 
-### 3.3 Unit Details
-- **Endpoint URL**: `/api/householder/unit/`
-- **HTTP Method**: `GET`
-- **Purpose**: Retrieve full details of the associated Unit, including Building, Floor, Company, and currently allocated active Tenant.
-- **Authentication**: `Bearer <token>`
-- **Sample Response (200 OK)**:
-  ```json
-  {
-    "success": true,
-    "message": "Unit details retrieved.",
-    "data": {
-      "id": 1,
-      "name": "101",
-      "email": "unit101@alpha.com",
-      "mobile_number": "9876543210",
-      "unit_type": "flat",
-      "unit_type_display": "Flat",
-      "building_id": 1,
-      "building_name": "Alpha Tower",
-      "floor_id": 1,
-      "floor_name": "Floor 1",
-      "floor_number": 1,
-      "company_id": 1,
-      "company_name": "Alpha Properties",
-      "work_site_id": 1,
-      "work_site_name": "Alpha Site",
-      "establishment_type_id": "7f8b9a10-...",
-      "establishment_type_name": "Residential",
-      "status": true,
-      "current_tenant": {
-        "id": 1,
-        "full_name": "John Doe",
-        "mobile_number": "9876500001",
-        "email": "john@example.com",
-        "tenant_type": "rental",
-        "tenant_type_display": "Rental Tenant"
-      }
-    }
-  }
-  ```
+`POST /tenant/guest-visits/advance/`
 
-### 3.4 Householder Dashboard Statistics
-- **Endpoint URL**: `/api/householder/dashboard/`
-- **HTTP Method**: `GET`
-- **Purpose**: Returns real-time KPI metrics and recent Gate Passes for the Unit.
-- **Authentication**: `Bearer <token>`
-- **Sample Response (200 OK)**:
-  ```json
-  {
-    "success": true,
-    "message": "Dashboard statistics retrieved.",
-    "data": {
-      "unit_name": "101",
-      "building_name": "Alpha Tower",
-      "company_name": "Alpha Properties",
-      "total_guests": 14,
-      "pending_walk_in_requests": 1,
-      "pending_advance_requests": 2,
-      "approved_gate_passes": 11,
-      "active_visitors": 1,
-      "recent_gate_passes": [ ... ]
-    }
-  }
-  ```
+Required JSON fields:
+```json
+{
+  "unit": 12,
+  "guest_name": "Alex Thomas",
+  "guest_mobile_number": "9876543210",
+  "purpose_of_visit": "PURPOSE_UUID",
+  "visit_date": "2026-12-20"
+}
+```
 
-### 3.5 Create Advance Guest Visit Request (Workflow B)
-- **Endpoint URL**: `/api/householder/guest-visits/advance/`
-- **HTTP Method**: `POST`
-- **Purpose**: Creates an Advance Guest Visit request originated by the Unit. The request is sent to the active Tenant allocated to this Unit for approval. Gate Pass is not generated until Tenant approves.
-- **Authentication**: `Bearer <token>`
-- **Required Request Fields**:
-  - `guest_name` (string): Full name of the guest
-  - `guest_mobile_number` (string): Mobile number of the guest
-  - `purpose_of_visit` (UUID string): UUID of the active Purpose of Visit
-  - `visit_date` (string, `YYYY-MM-DD`): Planned date of visit
-- **Optional Request Fields**:
-  - `visit_time` (string, `HH:MM:SS`): Planned visit time
-  - `additional_visitors` (integer): Number of additional visitors
-  - `accompanying_people` (array of objects): `[{"name": "...", "mobile_number": "..."}]`
-  - `vehicle_details` (string): Vehicle registration number/model
-  - `notes` (string): Additional notes
-  - `guest_photo` (file): Uploaded guest photo
-- **Sample Request**:
-  ```json
-  {
-    "guest_name": "David Miller",
-    "guest_mobile_number": "9876543299",
-    "purpose_of_visit": "d3b07384-d113-42be-b1e9-44be2580a82b",
-    "visit_date": "2026-11-08",
-    "visit_time": "10:00:00",
-    "additional_visitors": 1,
-    "accompanying_people": [
-      {"name": "Robert Miller", "mobile_number": "9876543298"}
-    ],
-    "notes": "Plumbing service and repair"
-  }
-  ```
-- **Sample Response (201 Created)**:
-  ```json
-  {
-    "success": true,
-    "message": "Advance guest visit request submitted successfully. Awaiting Tenant approval.",
-    "data": {
-      "id": 10,
-      "guest_name": "David Miller",
-      "status": "pending",
-      "unit_approval_status": "approved",
-      "tenant_approval_status": "pending",
-      "gate_pass_code": null,
-      "visit_date": "2026-11-08"
-    }
-  }
-  ```
+Optional fields: `visit_time`, `vehicle_details`, `additional_visitors`, `accompanying_people` (array of `{ "name": "...", "mobile_number": "..." }`), `notes`, and `guest_photo` (file).
 
-### 3.6 List Advance Guest Visit Requests
-- **Endpoint URL**: `/api/householder/guest-visits/advance/`
-- **HTTP Method**: `GET`
-- **Purpose**: List all advance visit requests submitted by this Unit, showing their approval status.
-- **Authentication**: `Bearer <token>`
+The `unit` must be actively allocated to the logged-in Tenant. Advance bookings created by the Tenant are auto-approved and a Gate Pass / QR data is returned immediately.
 
-### 3.7 List Walk-in Guest Visit Requests
-- **Endpoint URL**: `/api/householder/guest-visits/walk-in/`
-- **HTTP Method**: `GET`
-- **Purpose**: List all walk-in requests submitted for this Unit awaiting Unit action.
-- **Authentication**: `Bearer <token>`
+### Walk-in approval
 
-### 3.8 Accept Walk-in Request (Workflow C)
-- **Endpoint URL**: `/api/householder/guest-visits/<id>/accept/`
-- **HTTP Method**: `POST`
-- **Purpose**: Accepts a pending Walk-in request. The request advances to Tenant approval.
-- **Authentication**: `Bearer <token>`
-- **Sample Response (200 OK)**:
-  ```json
-  {
-    "success": true,
-    "message": "Walk-in request accepted. It is now awaiting final Tenant approval.",
-    "data": {
-      "id": 12,
-      "unit_approval_status": "approved",
-      "status": "pending"
-    }
-  }
-  ```
+Walk-ins are registered by Building Security, not by Tenant. Tenant app should call `GET /tenant/guest-visits/pending-approvals/` to display requests (including Security-registered walk-ins and any legacy Householder-originated pending advance requests). Approve with `POST /tenant/guest-visits/{id}/approve/` or reject with `POST /tenant/guest-visits/{id}/reject/`. Approval creates the Gate Pass and QR data. A Tenant cannot approve another Tenant's visit or process an advance booking through these approval endpoints.
 
-### 3.9 Reject Walk-in Request (Workflow C)
-- **Endpoint URL**: `/api/householder/guest-visits/<id>/reject/`
-- **HTTP Method**: `POST`
-- **Purpose**: Rejects a Walk-in request. The request is closed with status `denied` and no Gate Pass will be generated.
-- **Authentication**: `Bearer <token>`
-- **Sample Response (200 OK)**:
-  ```json
-  {
-    "success": true,
-    "message": "Walk-in request rejected. No Gate Pass will be generated.",
-    "data": {
-      "id": 12,
-      "unit_approval_status": "denied",
-      "status": "denied"
-    }
-  }
-  ```
+The legacy `POST /tenant/guest-visits/walk-in/` route is retained for compatibility but now returns `403 Forbidden`; do not use it in the Tenant app.
 
-### 3.10 List Generated Gate Passes
-- **Endpoint URL**: `/api/householder/gate-passes/`
-- **HTTP Method**: `GET`
-- **Purpose**: View all approved Gate Passes generated for this Unit.
-- **Authentication**: `Bearer <token>`
+## 4. Building Security Mobile App
 
-### 3.11 Retrieve Gate Pass Details & QR Code
-- **Endpoint URL**: `/api/householder/gate-passes/<id>/` (or `/api/householder/gate-passes/by-code/<gate_pass_code>/`)
-- **HTTP Method**: `GET`
-- **Purpose**: Retrieve full Gate Pass details, unique code, masked ID, and base64 encoded PNG QR code.
-- **Authentication**: `Bearer <token>`
-- **Sample Response (200 OK)**:
-  ```json
-  {
-    "success": true,
-    "message": "Gate Pass details retrieved.",
-    "data": {
-      "id": 10,
-      "gate_pass_code": "ENT-20261107-A4B92C",
-      "status": "approved",
-      "visit_type": "advance",
-      "guest_name": "David Miller",
-      "guest_mobile_number": "9876543299",
-      "unit_name": "101",
-      "building_name": "Alpha Tower",
-      "tenant_name": "John Doe",
-      "purpose_name": "Maintenance",
-      "visit_date": "2026-11-08",
-      "visit_time": "10:00:00",
-      "masked_id_number": "******7890",
-      "qr_code_image": "data:image/png;base64,iVBORw0KGgo...",
-      "qr_data": "ENT-20261107-A4B92C",
-      "is_checked_in": false,
-      "is_checked_out": false
-    }
-  }
-  ```
+All Security endpoints below require a JWT from `/security/auth/login/`. Access is limited to the active Building Security account's assigned Building. Tenant accounts are not authorized to call Security endpoints.
 
-### 3.12 Guest Visit History
-- **Endpoint URL**: `/api/householder/guest-visits/history/`
-- **HTTP Method**: `GET`
-- **Query Parameters**:
-  - `search` (optional): Filter by guest name, mobile, gate pass code, purpose
-  - `status` (optional): Filter by status (`pending`, `approved`, `denied`)
-- **Authentication**: `Bearer <token>`
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/security/auth/me/` | Security profile and assigned Building |
+| GET | `/security/tenants/` | Tenants and units in assigned Building |
+| POST | `/security/guest-visits/walk-in/` | Register a walk-in for Tenant approval |
+| POST | `/security/verify/` | Verify Gate Pass / QR reference |
+| POST | `/security/check-in/` | Check in an approved visitor |
+| POST | `/security/check-out/` | Check out an active visitor |
+| POST | `/security/return-id-card/` | Record original ID card return |
+| POST | `/security/return-id-tag/` | Record ID tag return |
+| GET | `/security/visitors/active/` | Active visitors in assigned Building |
+| GET | `/security/visitors/history/` | Visitor history in assigned Building |
+| GET | `/security/notifications/` | Security notifications |
+| GET | `/security/notifications/unread-count/` | Unread count |
+| POST | `/security/notifications/{id}/read/` | Mark one notification read |
+| POST | `/security/notifications/mark-all-read/` | Mark all notifications read |
 
-### 3.13 Active Visitors for Unit
-- **Endpoint URL**: `/api/householder/visitors/active/`
-- **HTTP Method**: `GET`
-- **Purpose**: Retrieve visitors currently checked in to the Unit who have not checked out yet.
-- **Authentication**: `Bearer <token>`
+### Get Tenant and Unit choices
 
-### 3.14 Single Guest Visit Details
-- **Endpoint URL**: `/api/householder/guest-visits/<id>/`
-- **HTTP Method**: `GET`
-- **Purpose**: Retrieve complete details of a specific guest visit for this Unit.
-- **Authentication**: `Bearer <token>`
+`GET /security/tenants/`
 
-### 3.15 Householder Notifications
-- **Endpoint URLs**:
-  - `GET /api/householder/notifications/`: List notifications
-  - `GET /api/householder/notifications/unread-count/`: Get unread count
-  - `POST /api/householder/notifications/<id>/read/`: Mark notification as read
-  - `POST /api/householder/notifications/mark-all-read/`: Mark all as read
-- **Authentication**: `Bearer <token>`
+Optional search query: `?search=<tenant-name-or-mobile-or-unit>`
 
----
+Returns only active Tenants and their active Units in the authenticated Security user's assigned Building. Use returned `tenant_id` and `unit_id` when registering a walk-in.
 
-## 4. Tenant Mobile Application APIs
+### Register walk-in
 
-These endpoints are strictly protected by `IsTenant` and scoped to the authenticated Tenant and their allocated Units.
+`POST /security/guest-visits/walk-in/`
 
-### 4.1 Tenant Login
-- **Endpoint URL**: `/api/tenant/auth/login/`
-- **HTTP Method**: `POST`
-- **Purpose**: Dedicated login for Tenant accounts.
-- **Authentication**: None (Public)
-- **Required Request Fields**: `username`, `password`
-- **Sample Request**:
-  ```json
-  {
-    "username": "tenant_john",
-    "password": "Password123!"
-  }
-  ```
+Required JSON fields:
+```json
+{
+  "tenant": 4,
+  "unit": 12,
+  "guest_name": "Alex Thomas",
+  "guest_mobile_number": "9876543210",
+  "purpose_of_visit": "PURPOSE_UUID",
+  "visit_date": "2026-12-14"
+}
+```
 
-### 4.2 Tenant Profile & Update
-- **Endpoint URL**: `/api/tenant/auth/me/` (or `/api/tenant/profile/`)
-- **HTTP Methods**: `GET`, `PUT`, `PATCH`
-- **Purpose**: Retrieve profile details or update contact address, notes, and phone number.
-- **Authentication**: `Bearer <token>`
-- **Sample Update Request (`PATCH /api/tenant/profile/`)**:
-  ```json
-  {
-    "address": "Apartment 101, Alpha Tower",
-    "notes": "Prefers morning visits"
-  }
-  ```
+Optional fields: `visit_time`, `vehicle_details`, `additional_visitors`, `accompanying_people`, `notes`, and `guest_photo`.
 
-### 4.3 Tenant Allocated Units
-- **Endpoint URL**: `/api/tenant/units/`
-- **HTTP Method**: `GET`
-- **Purpose**: Retrieve all active Units currently allocated to the authenticated Tenant.
-- **Authentication**: `Bearer <token>`
-- **Sample Response (200 OK)**:
-  ```json
-  {
-    "success": true,
-    "message": "Associated unit details retrieved.",
-    "data": [
-      {
-        "id": 1,
-        "name": "101",
-        "building_name": "Alpha Tower",
-        "floor_name": "Floor 1",
-        "company_name": "Alpha Properties"
-      }
-    ]
-  }
-  ```
+The selected Tenant must have an active allocation to the selected Unit, and the Unit must belong to the Security user's assigned Building. The request is created as `pending`, with `unit_approval_status: approved` and `tenant_approval_status: pending`. The Tenant is notified to approve or reject. A Gate Pass is not issued until Tenant approval.
 
-### 4.4 Tenant Dashboard Statistics
-- **Endpoint URL**: `/api/tenant/dashboard/`
-- **HTTP Method**: `GET`
-- **Purpose**: Retrieve Tenant dashboard KPIs: total guests, allocated units, pending approvals, active visitors, family count, staff count, and recent passes.
-- **Authentication**: `Bearer <token>`
+### Verify Gate Pass
 
-### 4.5 Create Advance Guest Visit Booking (Workflow A)
-- **Endpoint URL**: `/api/tenant/guest-visits/advance/`
-- **HTTP Method**: `POST`
-- **Purpose**: Creates an Advance Guest Visit booking directly by the Tenant. Validates required visitor details, automatically approves the booking, and instantly generates a unique Gate Pass and QR Code.
-- **Authentication**: `Bearer <token>`
-- **Required Request Fields**:
-  - `unit` (integer): ID of the allocated Unit
-  - `guest_name` (string): Full name of the guest
-  - `guest_mobile_number` (string): Mobile number of the guest
-  - `purpose_of_visit` (UUID string): UUID of the active Purpose of Visit
-  - `visit_date` (string, `YYYY-MM-DD`): Date of visit
-- **Optional Request Fields**:
-  - `visit_time` (string, `HH:MM:SS`)
-  - `additional_visitors` (integer)
-  - `accompanying_people` (array of objects)
-  - `vehicle_details` (string)
-  - `notes` (string)
-  - `guest_photo` (file)
-- **Sample Request**:
-  ```json
-  {
-    "unit": 1,
-    "guest_name": "Robert Brown",
-    "guest_mobile_number": "9876500099",
-    "purpose_of_visit": "d3b07384-d113-42be-b1e9-44be2580a82b",
-    "visit_date": "2026-11-07",
-    "visit_time": "14:30:00",
-    "additional_visitors": 2,
-    "accompanying_people": [
-      {"name": "Sarah Brown", "mobile_number": "9876500098"},
-      {"name": "Tommy Brown", "mobile_number": "9876500097"}
-    ],
-    "vehicle_details": "KL-11-AB-1234"
-  }
-  ```
-- **Sample Response (201 Created)**:
-  ```json
-  {
-    "success": true,
-    "message": "Advance guest visit booked successfully. Gate Pass generated.",
-    "data": {
-      "id": 14,
-      "gate_pass_code": "ENT-20261107-C3F81D",
-      "status": "approved",
-      "visit_type": "advance",
-      "guest_name": "Robert Brown",
-      "guest_mobile_number": "9876500099",
-      "unit_name": "101",
-      "qr_code_image": "data:image/png;base64,iVBORw...",
-      "qr_data": "ENT-20261107-C3F81D"
-    }
-  }
-  ```
+`POST /security/verify/`
 
-### 4.6 Create Walk-in Guest Visit Request (Workflow C)
-- **Endpoint URL**: `/api/tenant/guest-visits/walk-in/`
-- **HTTP Method**: `POST`
-- **Purpose**: Creates a Walk-in Guest Visit request. The request is submitted in `pending` status and sent to the associated Unit for acceptance.
-- **Authentication**: `Bearer <token>`
-- **Required Request Fields**: `unit`, `guest_name`, `guest_mobile_number`, `purpose_of_visit`, `visit_date`
+```json
+{"code": "ENT-20261214-ABC123"}
+```
 
-### 4.7 View Submitted Guest Visit Requests
-- **Endpoint URL**: `/api/tenant/guest-visits/`
-- **HTTP Method**: `GET`
-- **Purpose**: List all guest visit requests created by or for this Tenant.
-- **Authentication**: `Bearer <token>`
+`code` is the Gate Pass code or the value encoded in the QR code. The response includes `is_valid_for_entry` and `verification_status`.
 
-### 4.8 View Requests Awaiting Tenant Approval
-- **Endpoint URL**: `/api/tenant/guest-visits/pending-approvals/`
-- **HTTP Method**: `GET`
-- **Purpose**: Returns all requests awaiting Tenant approval:
-  1. Advance visit requests submitted by the Unit.
-  2. Walk-in requests accepted by the Unit.
-- **Authentication**: `Bearer <token>`
+### Check-in
 
-### 4.9 Approve Guest Visit (Generates Gate Pass)
-- **Endpoint URL**: `/api/tenant/guest-visits/<id>/approve/`
-- **HTTP Method**: `POST`
-- **Purpose**: Approves a pending visit request. For Walk-in requests, enforces that the Unit has accepted first. Generates the unique Gate Pass code and QR Code.
-- **Authentication**: `Bearer <token>`
-- **Sample Response (200 OK)**:
-  ```json
-  {
-    "success": true,
-    "message": "Guest visit approved and Gate Pass generated successfully.",
-    "data": {
-      "id": 10,
-      "gate_pass_code": "ENT-20261107-B7D9E1",
-      "status": "approved",
-      "qr_code_image": "data:image/png;base64,..."
-    }
-  }
-  ```
+`POST /security/check-in/`
 
-### 4.10 Reject Guest Visit
-- **Endpoint URL**: `/api/tenant/guest-visits/<id>/reject/`
-- **HTTP Method**: `POST`
-- **Purpose**: Rejects a guest visit request.
-- **Authentication**: `Bearer <token>`
+```json
+{
+  "gate_pass_code": "ENT-20261214-ABC123",
+  "id_type": "national_id",
+  "id_number": "ID1234567890",
+  "notes": "ID verified"
+}
+```
 
-### 4.11 View Generated Gate Passes
-- **Endpoint URL**: `/api/tenant/gate-passes/`
-- **HTTP Method**: `GET`
-- **Purpose**: View all approved Gate Passes for this Tenant.
-- **Authentication**: `Bearer <token>`
+Use either `gate_pass_code` (or `code`) or `visit_id` to identify the visit. `id_type` must be one of `national_id`, `passport`, `driving_license`, or `other`. `id_type` and `id_number` are optional, but if one is supplied both must be supplied. Valid `id_type` values are `national_id`, `passport`, `driving_license`, and `other`. Only approved visits can be checked in. Exactly one Security ID Tag is assigned; if no tag can be allocated, check-in fails without recording the entry.
 
-### 4.12 Retrieve Gate Pass Details & QR Code
-- **Endpoint URL**: `/api/tenant/gate-passes/<id>/` (or `/api/tenant/gate-passes/by-code/<gate_pass_code>/`)
-- **HTTP Method**: `GET`
-- **Authentication**: `Bearer <token>`
+### Return original ID card
 
-### 4.13 Guest Visit History
-- **Endpoint URL**: `/api/tenant/guest-visits/history/`
-- **HTTP Method**: `GET`
-- **Authentication**: `Bearer <token>`
+`POST /security/return-id-card/`
 
-### 4.14 Active Visitors for Tenant
-- **Endpoint URL**: `/api/tenant/visitors/active/`
-- **HTTP Method**: `GET`
-- **Purpose**: Retrieve currently active visitors for this Tenant.
-- **Authentication**: `Bearer <token>`
+Send either:
+```json
+{"gate_pass_code": "ENT-20261214-ABC123"}
+```
+or:
+```json
+{"visit_id": 45}
+```
 
-### 4.15 Tenant Notifications
-- **Endpoint URLs**:
-  - `GET /api/tenant/notifications/`: List notifications
-  - `GET /api/tenant/notifications/unread-count/`: Get unread count
-  - `POST /api/tenant/notifications/<id>/read/`: Mark notification as read
-  - `POST /api/tenant/notifications/mark-all-read/`: Mark all as read
-- **Authentication**: `Bearer <token>`
+### Return Security ID Tag
 
----
+`POST /security/return-id-tag/`
 
-## 5. Security-Related Services (Reusing Tenant Account)
+Send either:
+```json
+{"tag_number": "TAG-101"}
+```
+or:
+```json
+{"issue_id": 18}
+```
 
-Per project architecture, no separate Security Staff model is created. Authorized Tenant accounts (or Super Admin) execute security operations for their property.
+Only an active issued tag can be returned. The same issue cannot be returned twice.
 
-### 5.1 Verify Gate Pass & QR Code
-- **Endpoint URL**: `/api/security/verify/`
-- **HTTP Method**: `POST`
-- **Purpose**: Scans / verifies Gate Pass number or QR Code reference. Validates entry eligibility, visitor details, and current status.
-- **Authentication**: `Bearer <token>` (Tenant account)
-- **Required Request Fields**:
-  - `code` (string): Gate Pass number scanned from QR code or typed manually (e.g., `ENT-20261107-C3F81D`)
-- **Sample Request**:
-  ```json
-  {
-    "code": "ENT-20261107-C3F81D"
-  }
-  ```
-- **Sample Response (200 OK)**:
-  ```json
-  {
-    "success": true,
-    "message": "Gate Pass verified successfully.",
-    "data": {
-      "id": 14,
-      "gate_pass_code": "ENT-20261107-C3F81D",
-      "status": "approved",
-      "guest_name": "Robert Brown",
-      "guest_mobile_number": "9876500099",
-      "unit_name": "101",
-      "building_name": "Alpha Tower",
-      "tenant_name": "John Doe",
-      "purpose_name": "Family Visit",
-      "visit_date": "2026-11-07",
-      "is_valid_for_entry": true,
-      "verification_status": "Valid for Entry",
-      "is_checked_in": false,
-      "is_checked_out": false
-    }
-  }
-  ```
+### Check-out
 
-### 5.2 Perform Guest Check-in
-- **Endpoint URL**: `/api/security/check-in/`
-- **HTTP Method**: `POST`
-- **Purpose**: Records guest arrival. Validates approved status, records verification ID type and number, marks physical ID as received, assigns an available or dynamic security ID Tag (`DYN-XXXX`), records check-in timestamp, and sends arrival notifications.
-- **Authentication**: `Bearer <token>` (Tenant account)
-- **Required Request Fields**:
-  - `gate_pass_code` (string) OR `visit_id` (integer)
-  - `id_type` (string): Choice of `national_id`, `passport`, `driving_license`, `other`
-  - `id_number` (string): Verification document number
-- **Optional Request Fields**:
-  - `notes` (string): Security check-in notes
-- **Sample Request**:
-  ```json
-  {
-    "gate_pass_code": "ENT-20261107-C3F81D",
-    "id_type": "national_id",
-    "id_number": "ID7894561230",
-    "notes": "Verified at Gate 1"
-  }
-  ```
-- **Sample Response (200 OK)**:
-  ```json
-  {
-    "success": true,
-    "message": "Guest checked in successfully. Assigned ID Tag: TAG-101.",
-    "data": {
-      "id": 14,
-      "gate_pass_code": "ENT-20261107-C3F81D",
-      "is_checked_in": true,
-      "checked_in_at": "2026-11-07T14:32:00+05:30",
-      "issued_tag_number": "TAG-101",
-      "active_id_tags": ["TAG-101"]
-    }
-  }
-  ```
+`POST /security/check-out/`
 
-### 5.3 Return Original ID Card
-- **Endpoint URL**: `/api/security/return-id-card/`
-- **HTTP Method**: `POST`
-- **Purpose**: Records the return of the guest's physical ID card prior to checkout.
-- **Authentication**: `Bearer <token>` (Tenant account)
-- **Required Request Fields**: `gate_pass_code` (or `visit_id`)
+```json
+{
+  "gate_pass_code": "ENT-20261214-ABC123",
+  "return_id": true,
+  "notes": "Visitor departed"
+}
+```
 
-### 5.4 Return Issued ID Tag
-- **Endpoint URL**: `/api/security/return-id-tag/`
-- **HTTP Method**: `POST`
-- **Purpose**: Records the return of an issued security ID / NFC tag. Releases the tag back to `available` inventory.
-- **Authentication**: `Bearer <token>` (Tenant account)
-- **Required Request Fields**: `tag_number` (or `issue_id`)
-- **Sample Request**:
-  ```json
-  {
-    "tag_number": "TAG-101"
-  }
-  ```
-- **Sample Response (200 OK)**:
-  ```json
-  {
-    "success": true,
-    "message": "ID tag TAG-101 returned successfully.",
-    "data": {
-      "tag_number": "TAG-101",
-      "issue_id": 5,
-      "returned_at": "2026-11-07T17:15:00+05:30"
-    }
-  }
-  ```
+Use `gate_pass_code` (or `code`) or `visit_id`. Check-out requires a recorded check-in. All issued ID Tags must first be returned. If an original ID card was recorded as received, it must also be returned before checkout. The `return_id` field defaults to `false`; set it to `true` only when the guest's original ID is physically being handed back during this checkout. Alternatively, call `/security/return-id-card/` first and then check out.
 
-### 5.5 Perform Guest Check-out
-- **Endpoint URL**: `/api/security/check-out/`
-- **HTTP Method**: `POST`
-- **Purpose**: Records guest departure. Enforces prerequisite validations:
-  - Guest must be checked in.
-  - Cannot checkout more than once.
-  - **All issued security ID tags must be returned.** (Returns 400 Bad Request with outstanding tag list if any remain unreturned).
-  - Guest original ID must be returned.
-- **Authentication**: `Bearer <token>` (Tenant account)
-- **Required Request Fields**: `gate_pass_code` (or `visit_id`)
-- **Optional Request Fields**:
-  - `return_id` (boolean, default `true`): Automatically records original ID card return if not already returned.
-  - `notes` (string): Checkout notes.
-- **Sample Request**:
-  ```json
-  {
-    "gate_pass_code": "ENT-20261107-C3F81D",
-    "return_id": true
-  }
-  ```
-- **Sample Response (200 OK)**:
-  ```json
-  {
-    "success": true,
-    "message": "Guest checked out successfully.",
-    "data": {
-      "id": 14,
-      "is_checked_out": true,
-      "checked_out_at": "2026-11-07T17:20:00+05:30"
-    }
-  }
-  ```
-- **Error Response if Tags Outstanding (400 Bad Request)**:
-  ```json
-  {
-    "success": false,
-    "message": "Return all issued ID tags before checkout: TAG-101.",
-    "errors": {
-      "outstanding_tags": ["TAG-101"]
-    }
-  }
-  ```
+## 5. Important integration notes
 
-### 5.6 Active Visitors Retrieval
-- **Endpoint URL**: `/api/security/visitors/active/`
-- **HTTP Method**: `GET`
-- **Purpose**: Retrieves all currently active visitors across the authorized building / property.
-- **Authentication**: `Bearer <token>` (Tenant account)
+1. Login first, then store and send the JWT access token as `Authorization: Bearer <token>`.
+2. Handle `401` by refreshing the token; if refresh fails, send the user back to login.
+3. Handle `403` as an authorization/workflow restriction, not as a retryable network error.
+4. Use IDs returned by the API; do not hardcode Tenant, Unit, Purpose, or Gate Pass IDs.
+5. Send `multipart/form-data` when uploading `guest_photo`; otherwise use JSON.
+6. Dates use `YYYY-MM-DD`; times use `HH:MM:SS`.
+7. Never expose full ID document numbers in Gate Pass screens or logs; the API returns masked values in Gate Pass data.
+8. All Security list/detail actions are restricted to the Security user's assigned Building. Tenant data is restricted to the authenticated Tenant's own profile and allocations.
 
-### 5.7 Visitor History Retrieval
-- **Endpoint URL**: `/api/security/visitors/history/`
-- **HTTP Method**: `GET`
-- **Purpose**: Retrieves visitor history across authorized properties with search support.
-- **Authentication**: `Bearer <token>` (Tenant account)
+## 6. Deployment verification
 
----
-
-## 6. Master Records APIs
-
-- `GET /api/purposes-of-visit/`: Retrieve list of active Purposes of Visit (used to populate mobile dropdowns).
-- `GET /api/countries/`: List countries
-- `GET /api/states/`: List states
-- `GET /api/districts/`: List districts
-- `GET /api/areas/`: List areas
-- `GET /api/establishment-types/`: List establishment types
-- `GET /api/designations/`: List designations
+The OpenAPI `servers` URL is generated from the request host. Verify the exact public API base URL and TLS/reverse-proxy configuration on the deployed server before configuring the mobile apps. A successful schema response confirms that the documentation endpoint is reachable; each login and business endpoint still needs to be tested against the deployed database and credentials.

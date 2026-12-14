@@ -249,6 +249,9 @@ class TenantProfileSerializer(serializers.ModelSerializer):
         allocations = obj.unit_allocations.filter(
             released_at__isnull=True,
             unit__status=True,
+            unit__building__status=True,
+            unit__company__status=True,
+            unit__work_site__status=True,
         ).select_related('unit', 'unit__building', 'unit__floor', 'unit__company')
         result = []
         for alloc in allocations:
@@ -419,7 +422,11 @@ class TenantAdvanceVisitCreateSerializer(HouseholderAdvanceVisitCreateSerializer
             tenant=tenant,
             unit_id=value,
             released_at__isnull=True,
+            tenant__status=True,
             unit__status=True,
+            unit__building__status=True,
+            unit__company__status=True,
+            unit__work_site__status=True,
         ).exists()
         if not has_allocation:
             raise serializers.ValidationError("The selected unit is not currently allocated to your account.")
@@ -428,6 +435,39 @@ class TenantAdvanceVisitCreateSerializer(HouseholderAdvanceVisitCreateSerializer
 
 class TenantWalkInVisitCreateSerializer(TenantAdvanceVisitCreateSerializer):
     pass
+
+
+class SecurityWalkInVisitCreateSerializer(HouseholderAdvanceVisitCreateSerializer):
+    """Security registers a walk-in guest against a tenant/unit in its assigned building."""
+    tenant = serializers.IntegerField(required=True)
+    unit = serializers.IntegerField(required=True)
+
+    def validate(self, attrs):
+        security = self.context.get('building_staff')
+        if not security:
+            raise serializers.ValidationError("Building Security context required.")
+
+        tenant_id = attrs.get('tenant')
+        unit_id = attrs.get('unit')
+        allocation = TenantUnitAllocation.objects.filter(
+            tenant_id=tenant_id,
+            unit_id=unit_id,
+            released_at__isnull=True,
+            tenant__status=True,
+            unit__status=True,
+            unit__building_id=security.building_id,
+            unit__building__status=True,
+            unit__company__status=True,
+            unit__work_site__status=True,
+        ).select_related('tenant', 'unit').first()
+        if not allocation:
+            raise serializers.ValidationError({
+                "tenant": ["Select an active tenant allocated to a unit in your assigned building."],
+                "unit": ["Select a valid active unit in your assigned building."],
+            })
+        attrs['tenant_object'] = allocation.tenant
+        attrs['unit_object'] = allocation.unit
+        return attrs
 
 
 class GatePassDetailSerializer(serializers.Serializer):
@@ -475,19 +515,24 @@ class GatePassVerifyInputSerializer(serializers.Serializer):
 
 
 class CheckInInputSerializer(serializers.Serializer):
-    id_type = serializers.ChoiceField(choices=GuestVisit.ID_TYPE_CHOICES, required=True)
-    id_number = serializers.CharField(max_length=100, required=True)
+    id_type = serializers.ChoiceField(choices=GuestVisit.ID_TYPE_CHOICES, required=False, allow_blank=True)
+    id_number = serializers.CharField(max_length=100, required=False, allow_blank=True)
     notes = serializers.CharField(required=False, allow_blank=True, default='')
 
-    def validate_id_number(self, val):
-        val = val.strip()
-        if not val:
-            raise serializers.ValidationError("ID number is required for check-in.")
-        return val
+    def validate(self, attrs):
+        id_type = (attrs.get('id_type') or '').strip()
+        id_number = (attrs.get('id_number') or '').strip()
+        if bool(id_type) != bool(id_number):
+            raise serializers.ValidationError(
+                "Provide both id_type and id_number, or leave both fields empty."
+            )
+        attrs['id_type'] = id_type
+        attrs['id_number'] = id_number
+        return attrs
 
 
 class CheckOutInputSerializer(serializers.Serializer):
-    return_id = serializers.BooleanField(required=False, default=True)
+    return_id = serializers.BooleanField(required=False, default=False)
     notes = serializers.CharField(required=False, allow_blank=True, default='')
 
 

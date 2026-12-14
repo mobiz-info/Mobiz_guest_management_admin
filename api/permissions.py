@@ -116,21 +116,20 @@ class IsHouseholderOrTenant(permissions.BasePermission):
         return False
 
 
-class IsTenantSecurityAuthorized(permissions.BasePermission):
-    """Allow Building Security within its Building; retain legacy Tenant access."""
-    message = "Access restricted to authorized Security or Tenant accounts."
+class IsBuildingSecurity(permissions.BasePermission):
+    """Allow only an active Security account assigned to an active Building."""
+    message = "Access restricted to active Building Security accounts."
 
     def has_permission(self, request, view):
         if not (request.user and request.user.is_authenticated):
             return False
-        if request.user.is_superuser:
-            return True
         building_staff = get_active_building_staff(request.user)
         if building_staff:
             request.building_staff = building_staff
             return True
-        tenant = get_active_tenant(request.user)
-        if tenant:
-            request.tenant = tenant
-            return True
         return False
+
+
+# Backward-compatible import name; security access is no longer granted to tenants.
+class IsTenantSecurityAuthorized(IsBuildingSecurity):
+    pass

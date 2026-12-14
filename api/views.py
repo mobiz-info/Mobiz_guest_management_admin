@@ -52,6 +52,7 @@ from api.serializers import (
     HouseholderAdvanceVisitCreateSerializer,
     TenantAdvanceVisitCreateSerializer,
     TenantWalkInVisitCreateSerializer,
+    SecurityWalkInVisitCreateSerializer,
     GatePassDetailSerializer,
     GatePassVerifyInputSerializer,
     CheckInInputSerializer,
@@ -63,7 +64,7 @@ from api.permissions import (
     IsHouseholder,
     IsTenant,
     IsHouseholderOrTenant,
-    IsTenantSecurityAuthorized,
+    IsBuildingSecurity,
     get_active_unit,
     get_active_tenant,
     get_active_building_staff,
@@ -396,7 +397,7 @@ class MeAPIView(APIView):
 
 class SecurityMeAPIView(APIView):
     """Retrieve the logged-in Security profile and assigned Building."""
-    permission_classes = [IsTenantSecurityAuthorized]
+    permission_classes = [IsBuildingSecurity]
 
     def get(self, request):
         building_staff = getattr(request, 'building_staff', None) or get_active_building_staff(request.user)
@@ -842,6 +843,9 @@ class TenantUnitsAPIView(APIView):
         allocations = tenant.unit_allocations.filter(
             released_at__isnull=True,
             unit__status=True,
+            unit__building__status=True,
+            unit__company__status=True,
+            unit__work_site__status=True,
         ).select_related('unit', 'unit__building', 'unit__floor', 'unit__company', 'unit__work_site', 'unit__establishment_type')
 
         units_data = [UnitDetailSerializer(alloc.unit).data for alloc in allocations]
@@ -857,7 +861,7 @@ class TenantDashboardAPIView(APIView):
         visits = GuestVisit.objects.filter(tenant=tenant)
 
         total_guests = visits.count()
-        allocated_units_count = tenant.unit_allocations.filter(released_at__isnull=True, unit__status=True).count()
+        allocated_units_count = tenant.unit_allocations.filter(released_at__isnull=True, unit__status=True, unit__building__status=True, unit__company__status=True, unit__work_site__status=True).count()
         pending_advance_requests = visits.filter(
             visit_type=GuestVisit.TYPE_ADVANCE,
             tenant_approval_status=GuestVisit.STATUS_PENDING,
@@ -971,75 +975,15 @@ class TenantAdvanceVisitCreateAPIView(APIView):
 
 
 class TenantWalkInVisitCreateAPIView(APIView):
-    """
-    Create Walk-in Guest Visit request.
-    Workflow C: Tenant creates -> sent to Householder/Unit for acceptance.
-    """
+    """Walk-in guests are registered by Building Security, not by Tenants."""
     permission_classes = [IsTenant]
 
     def post(self, request):
-        tenant = request.tenant
-        serializer = TenantWalkInVisitCreateSerializer(data=request.data, context={'tenant': tenant})
-        if not serializer.is_valid():
-            return api_response(
-                success=False,
-                message="Invalid walk-in visit request data.",
-                errors=serializer.errors,
-                status_code=status.HTTP_400_BAD_REQUEST,
-            )
-
-        validated = serializer.validated_data
-        purpose = PurposeOfVisit.objects.get(pk=validated['purpose_of_visit'])
-        unit = Unit.objects.get(pk=validated['unit'])
-
-        with transaction.atomic():
-            visit = GuestVisit.objects.create(
-                tenant=tenant,
-                unit=unit,
-                guest_name=validated['guest_name'],
-                guest_mobile_number=validated['guest_mobile_number'],
-                additional_visitors=validated.get('additional_visitors', 0),
-                visit_type=GuestVisit.TYPE_WALK_IN,
-                vehicle_details=validated.get('vehicle_details', ''),
-                purpose_of_visit=purpose,
-                visit_date=validated['visit_date'],
-                visit_time=validated.get('visit_time'),
-                notes=validated.get('notes', ''),
-                status=GuestVisit.STATUS_PENDING,
-                unit_approval_status=GuestVisit.STATUS_PENDING,
-                tenant_approval_status=GuestVisit.STATUS_PENDING,
-                created_by=request.user,
-                guest_photo=validated.get('guest_photo'),
-            )
-
-            companions = validated.get('accompanying_people', [])
-            if companions:
-                GuestVisitAccompanyingPerson.objects.bulk_create([
-                    GuestVisitAccompanyingPerson(
-                        guest_visit=visit,
-                        name=c['name'],
-                        mobile_number=c['mobile_number'],
-                    )
-                    for c in companions
-                ])
-
-            # Notify Householder
-            if unit.user:
-                create_notification(
-                    recipient=unit.user,
-                    sender=request.user,
-                    visit=visit,
-                    title="New Walk-in Guest Visit Request",
-                    message=f"Tenant {tenant.full_name} registered a walk-in request for {visit.guest_name}. Please accept or reject this request.",
-                    notification_type=Notification.TYPE_WALK_IN_REQUEST,
-                )
-
-        detail_serializer = GuestVisitDetailSerializer(visit, context={'request': request})
         return api_response(
-            success=True,
-            message="Walk-in request created successfully and sent to Unit for acceptance.",
-            data=detail_serializer.data,
-            status_code=status.HTTP_201_CREATED,
+            success=False,
+            message="Walk-in visits must be registered by Building Security.",
+            errors={"detail": ["Tenant accounts cannot create walk-in visits."]},
+            status_code=status.HTTP_403_FORBIDDEN,
         )
 
 
@@ -1082,7 +1026,7 @@ class TenantPendingApprovalsAPIView(APIView):
 
 class TenantApproveVisitAPIView(APIView):
     """
-    Approve a Guest Visit request (Unit Advance or Unit-accepted Walk-in).
+    Approve a pending Guest Visit request assigned to this Tenant.
     Generates Gate Pass and QR Code upon successful approval.
     """
     permission_classes = [IsTenant]
@@ -1132,6 +1076,13 @@ class TenantApproveVisitAPIView(APIView):
                     message=f"Tenant {tenant.full_name} APPROVED the visit for {visit.guest_name}. Gate Pass: {gate_pass_code}",
                     notification_type=Notification.TYPE_TENANT_APPROVED,
                 )
+            if visit.created_by and visit.created_by_id != request.user.id:
+                create_notification(
+                    recipient=visit.created_by, sender=request.user, visit=visit,
+                    title="Walk-in Guest Approved",
+                    message=f"Tenant {tenant.full_name} approved {visit.guest_name}. Gate Pass: {gate_pass_code}",
+                    notification_type=Notification.TYPE_TENANT_APPROVED,
+                )
 
         pass_data = _format_gate_pass_dict(visit, request)
         return api_response(
@@ -1167,6 +1118,14 @@ class TenantRejectVisitAPIView(APIView):
             visit.gate_pass_code = None
             visit.approved_at = None
             visit.save(update_fields=['status', 'tenant_approval_status', 'gate_pass_code', 'approved_at', 'updated_at'])
+            if visit.created_by and visit.created_by_id != request.user.id:
+                create_notification(
+                    recipient=visit.created_by, sender=request.user, visit=visit,
+                    title="Walk-in Guest Rejected",
+                    message=f"Tenant {tenant.full_name} rejected {visit.guest_name}.",
+                    notification_type=Notification.TYPE_TENANT_REJECTED,
+                )
+
 
             # Notify Householder
             if visit.unit.user:
@@ -1337,11 +1296,11 @@ class TenantProfileUpdateAPIView(APIView):
 # =========================================================
 
 def _get_security_authorized_visit(request, lookup_field, lookup_value):
-    """
-    Scopes security operations:
-    BuildingStaff can operate only within their assigned Building.
-    Tenant legacy access remains limited to allocated Units. Superuser can access all.
-    """
+    """Return a visit only when it belongs to the authenticated Security user's Building."""
+    building_staff = getattr(request, 'building_staff', None) or get_active_building_staff(request.user)
+    if not building_staff:
+        return None, "Not authorized for security operations."
+
     kwargs = {lookup_field: lookup_value}
     visit = GuestVisit.objects.select_related(
         'tenant', 'unit', 'unit__building', 'unit__company', 'purpose_of_visit'
@@ -1349,33 +1308,91 @@ def _get_security_authorized_visit(request, lookup_field, lookup_value):
 
     if not visit:
         return None, "Guest visit not found."
-
-    if request.user.is_superuser:
-        return visit, None
-
-    building_staff = getattr(request, 'building_staff', None) or get_active_building_staff(request.user)
-    if building_staff:
-        if visit.unit.building_id != building_staff.building_id:
-            return None, "You do not have security authority for this Building."
-        return visit, None
-
-    tenant = getattr(request, 'tenant', None) or get_active_tenant(request.user)
-    if not tenant:
-        return None, "Not authorized for security operations."
-
-    # Tenant security access is unit-scoped, not building-scoped. A Tenant
-    # allocated to one unit must not gain access to other units in that building.
-    if not tenant.unit_allocations.filter(
-        released_at__isnull=True,
-        unit_id=visit.unit_id,
-        unit__status=True,
-        unit__building__status=True,
-        unit__company__status=True,
-        unit__work_site__status=True,
-    ).exists():
-        return None, "You do not have security authority for this property / unit."
-
+    if visit.unit.building_id != building_staff.building_id:
+        return None, "You do not have security authority for this Building."
     return visit, None
+
+
+class SecurityTenantListAPIView(APIView):
+    """List active tenants and their active units within the Security user's Building."""
+    permission_classes = [IsBuildingSecurity]
+
+    def get(self, request):
+        allocations = TenantUnitAllocation.objects.filter(
+            unit__building_id=request.building_staff.building_id,
+            released_at__isnull=True, tenant__status=True, unit__status=True,
+            unit__building__status=True, unit__company__status=True,
+            unit__work_site__status=True,
+        ).select_related('tenant', 'unit', 'unit__floor').order_by('tenant__full_name', 'unit__name')
+        search = request.query_params.get('search', '').strip()
+        if search:
+            allocations = allocations.filter(
+                Q(tenant__full_name__icontains=search)
+                | Q(tenant__mobile_number__icontains=search)
+                | Q(unit__name__icontains=search)
+            )
+        result = {}
+        for allocation in allocations:
+            tenant = allocation.tenant
+            item = result.setdefault(tenant.id, {
+                'tenant_id': tenant.id, 'full_name': tenant.full_name,
+                'mobile_number': tenant.mobile_number, 'email': tenant.email or '', 'units': [],
+            })
+            item['units'].append({
+                'unit_id': allocation.unit_id, 'unit_name': allocation.unit.name,
+                'floor_name': allocation.unit.floor.name if allocation.unit.floor else '',
+            })
+        return api_response(success=True, message="Tenants in the assigned building retrieved.", data=list(result.values()))
+
+
+class SecurityWalkInVisitCreateAPIView(APIView):
+    """Security registers a walk-in guest; the assigned Tenant must approve or reject."""
+    permission_classes = [IsBuildingSecurity]
+
+    def post(self, request):
+        serializer = SecurityWalkInVisitCreateSerializer(
+            data=request.data, context={'building_staff': request.building_staff}
+        )
+        if not serializer.is_valid():
+            return api_response(success=False, message="Invalid walk-in guest details.",
+                                errors=serializer.errors, status_code=status.HTTP_400_BAD_REQUEST)
+        validated = serializer.validated_data
+        tenant, unit = validated['tenant_object'], validated['unit_object']
+        purpose = PurposeOfVisit.objects.filter(pk=validated['purpose_of_visit'], status=True).first()
+        if not purpose:
+            return api_response(success=False, message="Select a valid active purpose of visit.",
+                                errors={'purpose_of_visit': ["Select a valid active purpose of visit."]},
+                                status_code=status.HTTP_400_BAD_REQUEST)
+        with transaction.atomic():
+            visit = GuestVisit.objects.create(
+                tenant=tenant, unit=unit, guest_name=validated['guest_name'],
+                guest_mobile_number=validated['guest_mobile_number'],
+                additional_visitors=validated.get('additional_visitors', 0),
+                visit_type=GuestVisit.TYPE_WALK_IN,
+                vehicle_details=validated.get('vehicle_details', ''),
+                purpose_of_visit=purpose, visit_date=validated['visit_date'],
+                visit_time=validated.get('visit_time'), notes=validated.get('notes', ''),
+                status=GuestVisit.STATUS_PENDING,
+                unit_approval_status=GuestVisit.STATUS_APPROVED,
+                tenant_approval_status=GuestVisit.STATUS_PENDING,
+                created_by=request.user, guest_photo=validated.get('guest_photo'),
+            )
+            companions = validated.get('accompanying_people', [])
+            if companions:
+                GuestVisitAccompanyingPerson.objects.bulk_create([
+                    GuestVisitAccompanyingPerson(guest_visit=visit, name=p['name'], mobile_number=p['mobile_number'])
+                    for p in companions
+                ])
+            if tenant.user:
+                create_notification(
+                    recipient=tenant.user, sender=request.user, visit=visit,
+                    title="Walk-in Guest Approval Required",
+                    message=f"Security registered {visit.guest_name} for Unit {unit.name}. Please approve or reject this visit.",
+                    notification_type=Notification.TYPE_WALK_IN_REQUEST,
+                )
+        detail = GuestVisitDetailSerializer(visit, context={'request': request})
+        return api_response(success=True, message="Walk-in guest registered and sent to Tenant for approval.",
+                            data=detail.data, status_code=status.HTTP_201_CREATED)
 
 
 class SecurityVerifyGatePassAPIView(APIView):
@@ -1383,7 +1400,7 @@ class SecurityVerifyGatePassAPIView(APIView):
     Verify Gate Pass number or QR Code reference.
     Returns guest details, entry validity, and gate pass status.
     """
-    permission_classes = [IsTenantSecurityAuthorized]
+    permission_classes = [IsBuildingSecurity]
 
     def post(self, request):
         serializer = GatePassVerifyInputSerializer(data=request.data)
@@ -1424,11 +1441,11 @@ class SecurityCheckInAPIView(APIView):
     """
     Perform Guest Check-in:
     - Validates gate pass status (must be approved, not already checked in).
-    - Collects ID type and ID number.
-    - Allocates security ID Tag.
+    - Optionally records ID type and ID number together.
+    - Allocates exactly one security ID Tag.
     - Records check-in timestamp and staff/tenant user.
     """
-    permission_classes = [IsTenantSecurityAuthorized]
+    permission_classes = [IsBuildingSecurity]
 
     def post(self, request):
         code = request.data.get('gate_pass_code') or request.data.get('code')
@@ -1482,6 +1499,13 @@ class SecurityCheckInAPIView(APIView):
                 'unit', 'unit__building', 'tenant', 'tenant__user'
             ).get(pk=visit.pk)
 
+            if locked_visit.status != GuestVisit.STATUS_APPROVED:
+                return api_response(
+                    success=False,
+                    message="Only approved visits can be checked in.",
+                    errors={"status": ["Visit is not approved."]},
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
             if locked_visit.checked_in_at:
                 return api_response(
                     success=False,
@@ -1490,18 +1514,7 @@ class SecurityCheckInAPIView(APIView):
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
-            now = timezone.now()
-            locked_visit.checked_in_at = now
-            locked_visit.checked_in_by = request.user
-            locked_visit.id_type = validated['id_type']
-            locked_visit.id_number = validated['id_number']
-            locked_visit.id_received_at = now
-            locked_visit.id_received_by = request.user
-            if validated.get('notes'):
-                locked_visit.notes = f"{locked_visit.notes}\nCheck-in notes: {validated['notes']}".strip()
-            locked_visit.save()
-
-            # Business rule: exactly ONE security ID tag per Guest Visit
+            # Exactly one tag must be assigned. Do not persist check-in if no tag can be allocated.
             tag = (
                 IDTag.objects.select_for_update()
                 .filter(
@@ -1511,8 +1524,6 @@ class SecurityCheckInAPIView(APIView):
                 .order_by('tag_number')
                 .first()
             )
-
-            # Generate dynamic tag if none available
             if tag is None:
                 for _ in range(20):
                     candidate = f"DYN-{secrets.token_hex(4).upper()}"
@@ -1524,17 +1535,35 @@ class SecurityCheckInAPIView(APIView):
                             status=IDTag.STATUS_AVAILABLE,
                         )
                         break
-
-            issued_tag_number = None
-            if tag:
-                tag.status = IDTag.STATUS_ISSUED
-                tag.save(update_fields=['status', 'updated_at'])
-                issue = IDTagIssue.objects.create(
-                    visit=locked_visit,
-                    tag=tag,
-                    issued_by=request.user,
+            if tag is None:
+                return api_response(
+                    success=False,
+                    message="Could not allocate a security ID tag. Check-in was not completed.",
+                    errors={"id_tag": ["No ID tag could be allocated. Please retry."]},
+                    status_code=status.HTTP_409_CONFLICT,
                 )
-                issued_tag_number = tag.tag_number
+
+            now = timezone.now()
+            locked_visit.checked_in_at = now
+            locked_visit.checked_in_by = request.user
+            if validated.get('id_type') and validated.get('id_number'):
+                locked_visit.id_type = validated['id_type']
+                locked_visit.id_number = validated['id_number']
+                locked_visit.id_received_at = now
+                locked_visit.id_received_by = request.user
+            if validated.get('notes'):
+                locked_visit.notes = f"{locked_visit.notes}\nCheck-in notes: {validated['notes']}".strip()
+            locked_visit.save()
+
+            # Issue the single allocated tag for this visit.
+            tag.status = IDTag.STATUS_ISSUED
+            tag.save(update_fields=['status', 'updated_at'])
+            IDTagIssue.objects.create(
+                visit=locked_visit,
+                tag=tag,
+                issued_by=request.user,
+            )
+            issued_tag_number = tag.tag_number
 
             # Send notifications
             if locked_visit.tenant and locked_visit.tenant.user:
@@ -1571,7 +1600,7 @@ class SecurityCheckOutAPIView(APIView):
     - Validates visit is checked in and not already checked out.
     - Validates return of guest original ID and all issued ID tags.
     """
-    permission_classes = [IsTenantSecurityAuthorized]
+    permission_classes = [IsBuildingSecurity]
 
     def post(self, request):
         code = request.data.get('gate_pass_code') or request.data.get('code')
@@ -1625,6 +1654,13 @@ class SecurityCheckOutAPIView(APIView):
                 'unit', 'tenant', 'tenant__user'
             ).get(pk=visit.pk)
 
+            if not locked_visit.checked_in_at:
+                return api_response(
+                    success=False,
+                    message="Guest has not checked in yet.",
+                    errors={"checked_in_at": ["Check-in must be recorded before checkout."]},
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
             if locked_visit.checked_out_at:
                 return api_response(
                     success=False,
@@ -1697,56 +1733,52 @@ class SecurityCheckOutAPIView(APIView):
 
 class SecurityReturnIdCardAPIView(APIView):
     """Record physical return of guest's original ID card."""
-    permission_classes = [IsTenantSecurityAuthorized]
+    permission_classes = [IsBuildingSecurity]
 
     def post(self, request):
         code = request.data.get('gate_pass_code')
         visit_id = request.data.get('visit_id')
-
         if not code and not visit_id:
             return api_response(
-                success=False,
-                message="Provide gate_pass_code or visit_id.",
+                success=False, message="Provide gate_pass_code or visit_id.",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
-        if code:
-            visit, err = _get_security_authorized_visit(request, 'gate_pass_code', code.strip())
-        else:
-            visit, err = _get_security_authorized_visit(request, 'pk', visit_id)
-
+        lookup_field, lookup_value = ('gate_pass_code', code.strip()) if code else ('pk', visit_id)
+        visit, err = _get_security_authorized_visit(request, lookup_field, lookup_value)
         if err:
             return api_response(success=False, message=err, status_code=status.HTTP_404_NOT_FOUND)
 
-        if not visit.id_received_at:
-            return api_response(
-                success=False,
-                message="No original ID was recorded as received for this guest.",
-                status_code=status.HTTP_400_BAD_REQUEST,
-            )
-
-        if visit.id_returned_at:
-            return api_response(
-                success=False,
-                message="Original ID has already been returned.",
-                data={'id_returned_at': visit.id_returned_at},
-            )
-
-        now = timezone.now()
-        visit.id_returned_at = now
-        visit.id_returned_by = request.user
-        visit.save(update_fields=['id_returned_at', 'id_returned_by', 'updated_at'])
+        with transaction.atomic():
+            locked_visit = GuestVisit.objects.select_for_update().get(pk=visit.pk)
+            if not locked_visit.id_received_at:
+                return api_response(
+                    success=False,
+                    message="No original ID was recorded as received for this guest.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+            if locked_visit.id_returned_at:
+                return api_response(
+                    success=False,
+                    message="Original ID has already been returned.",
+                    data={'id_returned_at': locked_visit.id_returned_at},
+                    status_code=status.HTTP_409_CONFLICT,
+                )
+            now = timezone.now()
+            locked_visit.id_returned_at = now
+            locked_visit.id_returned_by = request.user
+            locked_visit.save(update_fields=['id_returned_at', 'id_returned_by', 'updated_at'])
 
         return api_response(
             success=True,
-            message=f"Original ID {mask_id_number(visit.id_number)} return recorded successfully.",
+            message=f"Original ID {mask_id_number(locked_visit.id_number)} return recorded successfully.",
             data={'id_returned_at': now},
         )
 
 
 class SecurityReturnIdTagAPIView(APIView):
     """Record return of an issued security ID tag."""
-    permission_classes = [IsTenantSecurityAuthorized]
+    permission_classes = [IsBuildingSecurity]
 
     def post(self, request):
         serializer = IDTagReturnInputSerializer(data=request.data)
@@ -1763,7 +1795,7 @@ class SecurityReturnIdTagAPIView(APIView):
 
         with transaction.atomic():
             if issue_id:
-                issue = IDTagIssue.objects.select_for_update().select_related('tag', 'visit', 'visit__unit').filter(pk=issue_id).first()
+                issue = IDTagIssue.objects.select_for_update().select_related('tag', 'visit', 'visit__unit').filter(pk=issue_id, status=IDTagIssue.STATUS_ISSUED).first()
             else:
                 issue = IDTagIssue.objects.select_for_update().select_related('tag', 'visit', 'visit__unit').filter(
                     tag__tag_number=tag_number.strip(),
@@ -1804,8 +1836,8 @@ class SecurityReturnIdTagAPIView(APIView):
 
 
 class SecurityActiveVisitorsAPIView(APIView):
-    """Retrieve all active visitors across authorized properties."""
-    permission_classes = [IsTenantSecurityAuthorized]
+    """Retrieve all active visitors in the authenticated Security user Building."""
+    permission_classes = [IsBuildingSecurity]
 
     def get(self, request):
         building_staff = getattr(request, 'building_staff', None) or get_active_building_staff(request.user)
@@ -1837,8 +1869,8 @@ class SecurityActiveVisitorsAPIView(APIView):
 
 
 class SecurityVisitorHistoryAPIView(APIView):
-    """Retrieve visitor history across authorized properties."""
-    permission_classes = [IsTenantSecurityAuthorized]
+    """Retrieve visitor history in the authenticated Security user Building."""
+    permission_classes = [IsBuildingSecurity]
 
     def get(self, request):
         building_staff = getattr(request, 'building_staff', None) or get_active_building_staff(request.user)
@@ -1973,6 +2005,106 @@ class OpenAPISchemaAPIView(APIView):
                         "summary": "Retrieve logged-in Security profile and assigned Building"
                     }
                 },
+                "/tenant/auth/me/": {
+                    "get": {"tags": ["Tenant Auth"], "summary": "Retrieve logged-in Tenant profile",
+                            "responses": {"200": {"description": "Tenant profile"}}}
+                },
+                "/tenant/profile/": {
+                    "patch": {"tags": ["Tenant Application"], "summary": "Update Tenant profile",
+                              "responses": {"200": {"description": "Updated Tenant profile"}}}
+                },
+                "/tenant/units/": {
+                    "get": {"tags": ["Tenant Application"], "summary": "List active units allocated to the Tenant",
+                            "responses": {"200": {"description": "Allocated units"}}}
+                },
+                "/tenant/guest-visits/": {
+                    "get": {"tags": ["Tenant Application"], "summary": "List all Tenant guest visits",
+                            "responses": {"200": {"description": "Guest visit list"}}}
+                },
+                "/tenant/guest-visits/{id}/": {
+                    "get": {"tags": ["Tenant Application"], "summary": "Retrieve a Tenant guest visit",
+                            "parameters": [{"name": "id", "in": "path", "required": True,
+                                            "schema": {"type": "integer"}}],
+                            "responses": {"200": {"description": "Guest visit details"}}}
+                },
+                "/tenant/guest-visits/history/": {
+                    "get": {"tags": ["Tenant Application"], "summary": "Retrieve Tenant visit history",
+                            "responses": {"200": {"description": "Visit history"}}}
+                },
+                "/tenant/guest-visits/walk-in/": {
+                    "post": {"tags": ["Tenant Application"], "summary": "Deprecated: Walk-ins are registered by Security",
+                             "deprecated": True, "responses": {"403": {"description": "Tenant cannot register walk-ins"}}}
+                },
+                "/tenant/gate-passes/{id}/": {
+                    "get": {"tags": ["Tenant Application"], "summary": "Retrieve Gate Pass details by ID",
+                            "parameters": [{"name": "id", "in": "path", "required": True,
+                                            "schema": {"type": "integer"}}],
+                            "responses": {"200": {"description": "Gate Pass and QR data"}}}
+                },
+                "/tenant/gate-passes/by-code/{code}/": {
+                    "get": {"tags": ["Tenant Application"], "summary": "Retrieve Gate Pass details by code",
+                            "parameters": [{"name": "code", "in": "path", "required": True,
+                                            "schema": {"type": "string"}}],
+                            "responses": {"200": {"description": "Gate Pass and QR data"}}}
+                },
+                "/tenant/visitors/active/": {
+                    "get": {"tags": ["Tenant Application"], "summary": "Retrieve active visitors for Tenant units",
+                            "responses": {"200": {"description": "Active visitors"}}}
+                },
+                "/tenant/notifications/": {
+                    "get": {"tags": ["Notifications"], "summary": "List Tenant notifications",
+                            "responses": {"200": {"description": "Notifications"}}}
+                },
+                "/tenant/notifications/unread-count/": {
+                    "get": {"tags": ["Notifications"], "summary": "Get unread notification count",
+                            "responses": {"200": {"description": "Unread count"}}}
+                },
+                "/tenant/notifications/{id}/read/": {
+                    "post": {"tags": ["Notifications"], "summary": "Mark a Tenant notification as read",
+                             "parameters": [{"name": "id", "in": "path", "required": True,
+                                             "schema": {"type": "integer"}}],
+                             "responses": {"200": {"description": "Notification marked as read"}}}
+                },
+                "/tenant/notifications/mark-all-read/": {
+                    "post": {"tags": ["Notifications"], "summary": "Mark all Tenant notifications as read",
+                             "responses": {"200": {"description": "Notifications marked as read"}}}
+                },
+                "/security/tenants/": {
+                    "get": {"tags": ["Security Application"], "summary": "List tenants and units in assigned Building",
+                            "parameters": [{"name": "search", "in": "query", "required": False,
+                                            "schema": {"type": "string"}}],
+                            "responses": {"200": {"description": "Building-scoped tenant list"}}}
+                },
+                "/security/guest-visits/walk-in/": {
+                    "post": {"tags": ["Security Application"], "summary": "Register a walk-in guest for Tenant approval",
+                             "responses": {"201": {"description": "Created walk-in visit"}}}
+                },
+                "/security/visitors/history/": {
+                    "get": {"tags": ["Security Services"], "summary": "Retrieve visitor history in assigned Building",
+                            "responses": {"200": {"description": "Visitor history"}}}
+                },
+                "/security/notifications/": {
+                    "get": {"tags": ["Notifications"], "summary": "List Security notifications",
+                            "responses": {"200": {"description": "Notifications"}}}
+                },
+                "/security/notifications/unread-count/": {
+                    "get": {"tags": ["Notifications"], "summary": "Get unread Security notification count",
+                            "responses": {"200": {"description": "Unread count"}}}
+                },
+                "/security/notifications/{id}/read/": {
+                    "post": {"tags": ["Notifications"], "summary": "Mark a Security notification as read",
+                             "parameters": [{"name": "id", "in": "path", "required": True,
+                                             "schema": {"type": "integer"}}],
+                             "responses": {"200": {"description": "Notification marked as read"}}}
+                },
+                "/security/notifications/mark-all-read/": {
+                    "post": {"tags": ["Notifications"], "summary": "Mark all Security notifications as read",
+                             "responses": {"200": {"description": "Notifications marked as read"}}}
+                },
+                "/auth/token/refresh/": {
+                    "post": {"tags": ["Authentication"], "summary": "Refresh JWT access token",
+                             "security": [], "responses": {"200": {"description": "New access token"}}}
+                },
                 "/householder/auth/login/": {
                     "post": {
                         "tags": ["Householder Auth"],
@@ -2066,6 +2198,119 @@ class OpenAPISchemaAPIView(APIView):
                 }
             }
         }
+
+        # Publish the request fields required by the mobile clients in Swagger.
+        request_schemas = {
+            "LoginRequest": {
+                "type": "object", "required": ["username", "password"],
+                "properties": {
+                    "username": {"type": "string", "example": "tenant@example.com"},
+                    "password": {"type": "string", "format": "password"},
+                },
+            },
+            "TenantAdvanceVisitRequest": {
+                "type": "object",
+                "required": ["unit", "guest_name", "guest_mobile_number", "purpose_of_visit", "visit_date"],
+                "properties": {
+                    "unit": {"type": "integer"},
+                    "guest_name": {"type": "string"},
+                    "guest_mobile_number": {"type": "string"},
+                    "purpose_of_visit": {"type": "string"},
+                    "visit_date": {"type": "string", "format": "date"},
+                    "visit_time": {"type": "string", "format": "time"},
+                    "vehicle_details": {"type": "string"},
+                    "additional_visitors": {"type": "integer", "minimum": 0, "maximum": 100},
+                    "accompanying_people": {"type": "array", "items": {"type": "object",
+                        "required": ["name", "mobile_number"],
+                        "properties": {"name": {"type": "string"}, "mobile_number": {"type": "string"}}}},
+                    "notes": {"type": "string"},
+                    "guest_photo": {"type": "string", "format": "binary"},
+                },
+            },
+            "SecurityWalkInRequest": {
+                "type": "object",
+                "required": ["tenant", "unit", "guest_name", "guest_mobile_number", "purpose_of_visit", "visit_date"],
+                "properties": {
+                    "tenant": {"type": "integer"},
+                    "unit": {"type": "integer"},
+                    "guest_name": {"type": "string"},
+                    "guest_mobile_number": {"type": "string"},
+                    "purpose_of_visit": {"type": "string"},
+                    "visit_date": {"type": "string", "format": "date"},
+                    "visit_time": {"type": "string", "format": "time"},
+                    "vehicle_details": {"type": "string"},
+                    "additional_visitors": {"type": "integer", "minimum": 0, "maximum": 100},
+                    "accompanying_people": {"type": "array", "items": {"type": "object",
+                        "required": ["name", "mobile_number"],
+                        "properties": {"name": {"type": "string"}, "mobile_number": {"type": "string"}}}},
+                    "notes": {"type": "string"},
+                    "guest_photo": {"type": "string", "format": "binary"},
+                },
+            },
+            "GatePassVerifyRequest": {
+                "type": "object", "required": ["code"],
+                "properties": {"code": {"type": "string", "description": "Gate Pass code or QR payload"}},
+            },
+            "CheckInRequest": {
+                "type": "object",
+                "description": "Identify the visit using gate_pass_code, code, or visit_id. id_type and id_number are optional but must be supplied together.",
+                "properties": {
+                    "gate_pass_code": {"type": "string"}, "code": {"type": "string"},
+                    "visit_id": {"type": "integer"},
+                    "id_type": {"type": "string", "enum": ["national_id", "passport", "driving_license", "other"]},
+                    "id_number": {"type": "string"}, "notes": {"type": "string"},
+                },
+                "oneOf": [{"required": ["gate_pass_code"]}, {"required": ["code"]}, {"required": ["visit_id"]}],
+            },
+            "CheckOutRequest": {
+                "type": "object",
+                "properties": {
+                    "gate_pass_code": {"type": "string"}, "code": {"type": "string"},
+                    "visit_id": {"type": "integer"}, "return_id": {"type": "boolean", "default": False},
+                    "notes": {"type": "string"},
+                },
+            },
+            "ReturnIdCardRequest": {
+                "type": "object",
+                "properties": {"gate_pass_code": {"type": "string"}, "visit_id": {"type": "integer"}},
+                "oneOf": [{"required": ["gate_pass_code"]}, {"required": ["visit_id"]}],
+            },
+            "ReturnIdTagRequest": {
+                "type": "object",
+                "properties": {"tag_number": {"type": "string"}, "issue_id": {"type": "integer"}},
+                "oneOf": [{"required": ["tag_number"]}, {"required": ["issue_id"]}],
+            },
+            "TokenRefreshRequest": {
+                "type": "object", "required": ["refresh"],
+                "properties": {"refresh": {"type": "string"}},
+            },
+        }
+        schema["components"].setdefault("schemas", {}).update(request_schemas)
+
+        request_bindings = {
+            "/auth/login/": ("post", "LoginRequest"),
+            "/tenant/auth/login/": ("post", "LoginRequest"),
+            "/security/auth/login/": ("post", "LoginRequest"),
+            "/tenant/guest-visits/advance/": ("post", "TenantAdvanceVisitRequest"),
+            "/security/guest-visits/walk-in/": ("post", "SecurityWalkInRequest"),
+            "/security/verify/": ("post", "GatePassVerifyRequest"),
+            "/security/check-in/": ("post", "CheckInRequest"),
+            "/security/check-out/": ("post", "CheckOutRequest"),
+            "/security/return-id-card/": ("post", "ReturnIdCardRequest"),
+            "/security/return-id-tag/": ("post", "ReturnIdTagRequest"),
+            "/auth/token/refresh/": ("post", "TokenRefreshRequest"),
+        }
+        for path, (method, schema_name) in request_bindings.items():
+            operation = schema["paths"].get(path, {}).get(method)
+            if operation is not None:
+                body_schema = {"$ref": f"#/components/schemas/{schema_name}"}
+                content = {
+                    "application/json": {"schema": body_schema},
+                }
+                if schema_name in {"TenantAdvanceVisitRequest", "SecurityWalkInRequest"}:
+                    content["multipart/form-data"] = {"schema": body_schema}
+                operation["requestBody"] = {"required": True, "content": content}
+
         return Response(schema)
 
 

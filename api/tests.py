@@ -154,6 +154,28 @@ class MobizAPIBaseTestCase(APITestCase):
         self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
         return resp
 
+    def create_security_account(self):
+        user = User.objects.create_user(
+            username="security_alpha", password="Password123!", email="security@alpha.com"
+        )
+        BuildingStaff.objects.create(
+            building=self.building, user=user, staff_name="Alpha Security",
+            designation="Security Officer", mobile="9876501234",
+            email="security@alpha.com", status=True,
+        )
+        return user
+
+    def login_as_security(self):
+        if not User.objects.filter(username="security_alpha").exists():
+            self.create_security_account()
+        resp = self.client.post(
+            '/api/security/auth/login/',
+            {'username': 'security_alpha', 'password': 'Password123!'},
+        )
+        token = resp.data['data']['access']
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+        return resp
+
 
 class MobizAPITests(MobizAPIBaseTestCase):
 
@@ -218,6 +240,11 @@ class MobizAPITests(MobizAPIBaseTestCase):
         profile = self.client.get('/api/security/auth/me/')
         self.assertEqual(profile.status_code, status.HTTP_200_OK)
         self.assertEqual(profile.data['data']['building_name'], self.building.name)
+
+    def test_tenant_cannot_use_security_endpoints(self):
+        self.login_as_tenant()
+        response = self.client.get('/api/security/visitors/active/')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_security_login_rejects_non_security_user(self):
         resp = self.client.post(
@@ -391,70 +418,54 @@ class MobizAPITests(MobizAPIBaseTestCase):
         self.assertIsNone(visit.gate_pass_code)
 
     # ---------------------------------------------------------
-    # 6. WORKFLOW C: TENANT WALK-IN GUEST VISIT
-    # (Tenant creates -> Householder accepts/rejects -> Tenant approves -> Gate Pass generated)
+    # 6. WORKFLOW C: SECURITY-REGISTERED WALK-IN
+    # (Security registers -> Tenant approves/rejects -> Gate Pass generated)
     # ---------------------------------------------------------
 
-    def test_workflow_c_tenant_walk_in_visit_full_lifecycle(self):
-        # 1. Tenant creates walk-in request
-        self.login_as_tenant()
+    def test_workflow_c_security_walk_in_tenant_approval_lifecycle(self):
+        self.login_as_security()
         payload = {
-            'unit': self.unit1.id,
-            'guest_name': 'Courier Delivery',
-            'guest_mobile_number': '9876511111',
-            'purpose_of_visit': str(self.purpose1.id),
-            'visit_date': str(date.today()),
+            'tenant': self.tenant1.id, 'unit': self.unit1.id,
+            'guest_name': 'Courier Delivery', 'guest_mobile_number': '9876511111',
+            'purpose_of_visit': str(self.purpose1.id), 'visit_date': str(date.today()),
             'notes': 'Parcel delivery at door',
         }
-        create_resp = self.client.post('/api/tenant/guest-visits/walk-in/', payload, format='json')
+        create_resp = self.client.post('/api/security/guest-visits/walk-in/', payload, format='json')
         self.assertEqual(create_resp.status_code, status.HTTP_201_CREATED)
         visit_id = create_resp.data['data']['id']
         self.assertEqual(create_resp.data['data']['status'], 'pending')
-        self.assertEqual(create_resp.data['data']['unit_approval_status'], 'pending')
+        self.assertEqual(create_resp.data['data']['unit_approval_status'], 'approved')
         self.assertEqual(create_resp.data['data']['tenant_approval_status'], 'pending')
 
-        # 2. Tenant cannot approve before Unit acceptance!
-        premature_appr = self.client.post(f'/api/tenant/guest-visits/{visit_id}/approve/')
-        self.assertEqual(premature_appr.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertFalse(premature_appr.data['success'])
-
-        # 3. Householder accepts walk-in request
-        self.login_as_householder()
-        accept_resp = self.client.post(f'/api/householder/guest-visits/{visit_id}/accept/')
-        self.assertEqual(accept_resp.status_code, status.HTTP_200_OK)
-        self.assertEqual(accept_resp.data['data']['unit_approval_status'], 'approved')
-
-        # 4. Now Tenant approves
         self.login_as_tenant()
-        appr_resp = self.client.post(f'/api/tenant/guest-visits/{visit_id}/approve/')
-        self.assertEqual(appr_resp.status_code, status.HTTP_200_OK)
-        self.assertEqual(appr_resp.data['data']['status'], 'approved')
-        self.assertTrue(appr_resp.data['data']['gate_pass_code'].startswith('ENT-'))
+        pending = self.client.get('/api/tenant/guest-visits/pending-approvals/')
+        self.assertEqual(pending.status_code, status.HTTP_200_OK)
+        self.assertIn(visit_id, [item['id'] for item in pending.data['data']])
+        approve = self.client.post(f'/api/tenant/guest-visits/{visit_id}/approve/')
+        self.assertEqual(approve.status_code, status.HTTP_200_OK)
+        self.assertEqual(approve.data['data']['status'], 'approved')
+        self.assertTrue(approve.data['data']['gate_pass_code'].startswith('ENT-'))
 
-    def test_workflow_c_householder_rejects_walk_in(self):
+    def test_tenant_cannot_create_walk_in_and_can_reject_security_request(self):
         self.login_as_tenant()
+        forbidden = self.client.post('/api/tenant/guest-visits/walk-in/', {}, format='json')
+        self.assertEqual(forbidden.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.login_as_security()
         payload = {
-            'unit': self.unit1.id,
-            'guest_name': 'Uninvited Visitor',
-            'guest_mobile_number': '9876522222',
-            'purpose_of_visit': str(self.purpose1.id),
-            'visit_date': str(date.today()),
+            'tenant': self.tenant1.id, 'unit': self.unit1.id,
+            'guest_name': 'Uninvited Visitor', 'guest_mobile_number': '9876522222',
+            'purpose_of_visit': str(self.purpose1.id), 'visit_date': str(date.today()),
         }
-        create_resp = self.client.post('/api/tenant/guest-visits/walk-in/', payload, format='json')
-        visit_id = create_resp.data['data']['id']
+        created = self.client.post('/api/security/guest-visits/walk-in/', payload, format='json')
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+        visit_id = created.data['data']['id']
 
-        # Householder rejects
-        self.login_as_householder()
-        rej_resp = self.client.post(f'/api/householder/guest-visits/{visit_id}/reject/')
-        self.assertEqual(rej_resp.status_code, status.HTTP_200_OK)
-        self.assertEqual(rej_resp.data['data']['status'], 'denied')
-
-        # Verify no gate pass can ever be generated
         self.login_as_tenant()
-        appr_resp = self.client.post(f'/api/tenant/guest-visits/{visit_id}/approve/')
-        self.assertEqual(appr_resp.status_code, status.HTTP_400_BAD_REQUEST)
+        rejected = self.client.post(f'/api/tenant/guest-visits/{visit_id}/reject/')
+        self.assertEqual(rejected.status_code, status.HTTP_200_OK)
+        self.assertEqual(rejected.data['data']['status'], 'denied')
 
-    # ---------------------------------------------------------
     # 7. SECURITY SERVICES: VERIFY, CHECK-IN, RETURN, CHECKOUT
     # ---------------------------------------------------------
 
@@ -471,6 +482,9 @@ class MobizAPITests(MobizAPIBaseTestCase):
         res = self.client.post('/api/tenant/guest-visits/advance/', payload, format='json')
         gp_code = res.data['data']['gate_pass_code']
         visit_id = res.data['data']['id']
+
+        # Authenticate with the dedicated Security account.
+        self.login_as_security()
 
         # 1. Verify Gate Pass
         verify_resp = self.client.post('/api/security/verify/', {'code': gp_code})
@@ -620,6 +634,11 @@ class MobizAPITests(MobizAPIBaseTestCase):
         schema_resp = self.client.get('/api/schema/')
         self.assertEqual(schema_resp.status_code, status.HTTP_200_OK)
         self.assertEqual(schema_resp.data['openapi'], '3.0.3')
+        self.assertIn('/security/guest-visits/walk-in/', schema_resp.data['paths'])
+        self.assertIn('/security/tenants/', schema_resp.data['paths'])
+        self.assertIn('/tenant/guest-visits/pending-approvals/', schema_resp.data['paths'])
+        self.assertIn('requestBody', schema_resp.data['paths']['/security/guest-visits/walk-in/']['post'])
+        self.assertIn('SecurityWalkInRequest', schema_resp.data['components']['schemas'])
 
         docs_resp = self.client.get('/api/docs/')
         self.assertEqual(docs_resp.status_code, status.HTTP_200_OK)

@@ -141,36 +141,39 @@ python manage.py migrate
 python manage.py runserver
 ```
 
-The new migration is `operations/0019_unit_login_and_two_step_guest_approval.py`. Existing database records are retained; the migration adds columns without deleting existing records. Newly created Unit accounts use the mobile number as the initial password, so share credentials securely and ask the Unit user to change the password after first login as a production hardening step.
+The existing migration history is retained unchanged. `Unit` remains the physical apartment model; any legacy Unit user linkage is not a resident API authentication role. This refactor does not create, edit, or apply migrations.
 
 ---
 
 ## Mobile Application Backend REST APIs
 
-The project now provides full backend REST API support for two mobile applications:
+The project provides backend REST API support for two mobile applications:
 
-1. **Householder Mobile Application** (for Unit accounts)
-2. **Tenant Mobile Application** (for Tenant accounts)
-3. **Security-Related Services** (reusing Tenant authentication and permissions)
+1. **Tenant Mobile Application** — Owner and Rental accounts use the same Tenant authentication, permissions, and `/api/tenant/` endpoints. `Tenant.tenant_type` distinguishes `owner` from `rental`.
+2. **Security Mobile Application** — Building Security uses its independent `/api/security/` authentication and endpoints.
+
+`Unit` represents the physical apartment/flat. It is not a resident API role and has no separate mobile login or resident API namespace.
 
 ### API Documentation & Swagger UI
 - **Interactive Swagger UI**: `http://127.0.0.1:8000/api/docs/`
 - **OpenAPI 3.0 JSON Schema**: `http://127.0.0.1:8000/api/schema/`
 - **Full Markdown API Reference**: See [`API_DOCUMENTATION.md`](./API_DOCUMENTATION.md) for request/response payloads for every endpoint.
 
-### New Migrations
-- `operations/migrations/0019_unit_login_and_two_step_guest_approval.py` (Unit login columns and two-step approval statuses)
-- `operations/migrations/0020_notification.py` (In-app Notification model)
+### Existing Migration History (Preserved)
+- `operations/migrations/0019_unit_login_and_two_step_guest_approval.py` (historical Unit account and approval fields; Unit is not an active resident API role)
+- `operations/migrations/0020_notification.py` (in-app Notification model)
+
+No migration was created, edited, or applied as part of the Householder API removal.
 
 ### Running Automated Tests
 ```powershell
 python manage.py test api
 ```
-All 19 test cases verify:
-- Householder and Tenant logins and JWT token creation
-- Role-based permissions and Unit/Tenant data isolation
+The API test suite includes coverage for:
+- Owner and Rental Tenant logins through the same Tenant API; Unit is not an authentication role
+- Role-based permissions and Tenant/Building data isolation
 - Advance Guest Visit creation and approval workflows
-- Walk-in Guest Visit two-step acceptance and approval workflows
+- Security walk-in registration and direct Tenant approval/rejection
 - Gate Pass and secure QR Code generation
 - Security verification, check-in, ID tag allocation, and checkout tag validation
 - In-app notification delivery, unread count, and marking read

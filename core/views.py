@@ -8,6 +8,7 @@ from django.core.serializers import python
 from django.db.models.deletion import ProtectedError
 from django.core.paginator import Paginator
 from django.shortcuts import render, redirect, get_object_or_404
+from django.views.decorators.csrf import ensure_csrf_cookie
 
 from operations.models import Company, CompanyStaff, WorkSite, Building, BuildingStaff, Floor, Unit, Tenant, GuestVisit
 from .models import Country, State, District, Area, Designation, EstablishmentType, PurposeOfVisit
@@ -19,6 +20,7 @@ User = get_user_model()
 # AUTHENTICATION AND DASHBOARD
 # ============================================================
 
+@ensure_csrf_cookie
 def login_view(request):
     if request.user.is_authenticated:
         return redirect('dashboard')

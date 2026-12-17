@@ -564,19 +564,21 @@ Visitor requests, tenant approval and Gate Pass management
             </form>
 
 
-            <a
-                href="{% url 'guest_visit_create' %}"
-                class="gv-create-btn"
-            >
-                <i class="ph-bold ph-plus"></i>
-
-                {% if is_security_role %}
-                    Plan Guest Visit
-                {% else %}
-                    Register Guest Visit
-                {% endif %}
-
-            </a>
+            {% if can_create_visit %}
+                <a
+                    href="{% url 'guest_visit_create' %}"
+                    class="gv-create-btn"
+                >
+                    <i class="ph-bold ph-plus"></i>
+                    {% if is_security_role %}
+                        Plan Guest Visit
+                    {% elif is_tenant_self_service %}
+                        Advance Guest Visit
+                    {% else %}
+                        Register Guest Visit
+                    {% endif %}
+                </a>
+            {% endif %}
 
         </div>
 
@@ -1037,6 +1039,14 @@ Visitor requests, tenant approval and Gate Pass management
                             <td>
 
                                 <div class="gv-actions">
+
+                                    {% if request.user.is_superuser or request.user.company_staff %}
+                                        {% if not visit.checked_in_at and not visit.checked_out_at %}
+                                            <a class="gv-pass" href="{% url 'guest_visit_edit' visit.pk %}">
+                                                <i class="ph ph-pencil-simple"></i> Edit Visitor
+                                            </a>
+                                        {% endif %}
+                                    {% endif %}
 
                                     {% if visit.status == 'pending' and visit.visit_type == 'walk_in' and can_approve_visits %}
 

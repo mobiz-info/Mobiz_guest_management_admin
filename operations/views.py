@@ -2029,7 +2029,6 @@ def tenant_edit(request, pk):
         _tenant_form_context(request, instance, units, errors, non_field_errors),
     )
 
-
 @login_required
 def tenant_delete(request, pk):
     if (
@@ -2037,83 +2036,98 @@ def tenant_delete(request, pk):
         and not get_building_staff(request)
         and not get_user_company(request)
     ):
-        messages.error(request, 'You do not have permission to deactivate tenant records.')
+        messages.error(
+            request,
+            'You do not have permission to delete tenant records.'
+        )
         return redirect('dashboard')
 
-    queryset = Tenant.objects.select_related('user', 'unit', 'unit__building', 'unit__company').prefetch_related(
+    queryset = Tenant.objects.select_related(
+        'user',
+        'unit',
+        'unit__building',
+        'unit__company'
+    ).prefetch_related(
         'unit_allocations__unit'
     )
+
     if not request.user.is_superuser:
         building_staff = get_building_staff(request)
+
         if building_staff:
             queryset = queryset.filter(
                 Q(unit__building_id=building_staff.building_id)
-                | Q(unit_allocations__released_at__isnull=True, unit_allocations__unit__building_id=building_staff.building_id)
+                | Q(
+                    unit_allocations__released_at__isnull=True,
+                    unit_allocations__unit__building_id=building_staff.building_id
+                )
             ).distinct()
         else:
             company = get_user_company(request)
+
             queryset = queryset.filter(
                 Q(unit__company=company)
-                | Q(unit_allocations__released_at__isnull=True, unit_allocations__unit__company=company)
+                | Q(
+                    unit_allocations__released_at__isnull=True,
+                    unit_allocations__unit__company=company
+                )
             ).distinct()
 
     item = get_object_or_404(queryset, pk=pk)
+
     if request.method == 'POST':
+
+        # Prevent deleting a tenant who has active allocations
+        # in another company.
         if not request.user.is_superuser:
             company = get_user_company(request)
+
             has_other_company_allocations = item.unit_allocations.filter(
                 released_at__isnull=True
-            ).exclude(unit__company=company).exists()
+            ).exclude(
+                unit__company=company
+            ).exists()
+
             if has_other_company_allocations:
-                messages.error(request, 'This Tenant also has active allocations in another Company. Ask Super Admin to deactivate or delete this Tenant.')
+                messages.error(
+                    request,
+                    'This Tenant also has active allocations in another Company. '
+                    'Ask Super Admin to delete this Tenant.'
+                )
                 return redirect('tenant_list')
-        # Tenant deletion is intentionally a HARD DELETE.
-        # All data that belongs to this tenant is removed, while master
-        # data such as Company / Building / Unit / Country is preserved.
+
         with transaction.atomic():
+
             linked_user = item.user if item.user_id else None
+            tenant_name = item.full_name
 
-            # HoldDocument uses SET_NULL when its GuestVisit is deleted.
-            # Delete tenant-linked held documents explicitly so no orphaned
-            # tenant guest documents remain.
-            tenant_visits = GuestVisit.objects.filter(tenant=item)
-
-            # Remove uploaded guest photos as well as their database rows.
-            for photo_name in tenant_visits.exclude(
-                guest_photo=''
-            ).values_list('guest_photo', flat=True):
-                if photo_name:
-                    default_storage.delete(photo_name)
-
-            HoldDocument.objects.filter(visit__in=tenant_visits).delete()
-
-            # These related records use CASCADE and will be deleted with
-            # the tenant, including:
-            # - family members
-            # - tenant staff members
-            # - unit allocation records
-            # - guest visits
-            # - accompanying visitors
-            # - ID tag issue records belonging to those visits
+            # Permanently delete Tenant and its CASCADE-related records.
             item.delete()
 
-            # Tenant.user is SET_NULL by model design, so remove the
-            # dedicated tenant login explicitly after deleting the profile.
-            # Do not delete a superuser account.
+            # Delete login account only if no other active role exists.
             if linked_user and not linked_user.is_superuser:
-                has_other_role = (
-                    CompanyStaff.objects.filter(user=linked_user).exists()
-                    or BuildingStaff.objects.filter(user=linked_user).exists()
+
+                has_other_active_role = (
+                    CompanyStaff.objects.filter(
+                        user=linked_user,
+                        status=True,
+                        company__status=True
+                    ).exists()
+                    or BuildingStaff.objects.filter(
+                        user=linked_user,
+                        status=True
+                    ).exists()
                 )
-                if not has_other_role:
+
+                if not has_other_active_role:
                     linked_user.delete()
 
         messages.success(
             request,
-            'Tenant and all data connected to this tenant were permanently deleted. Company, building, unit and master data were preserved.'
+            f'Tenant "{tenant_name}" and its connected records deleted successfully.'
         )
-    return redirect('tenant_list')
 
+    return redirect('tenant_list')
 
 @login_required
 def tenant_change_password(request):
@@ -2819,7 +2833,7 @@ def guest_visit_list(request):
         'is_security_role': is_security_role,
         'is_staff_role': is_staff_role,
         'can_manage_checkin': bool(request.user.is_superuser or get_building_staff(request)),
-        'can_create_visit': bool(is_staff_role or is_tenant_self_service),
+        'can_create_visit': bool(request.user.is_superuser or get_building_staff(request) or is_tenant_self_service),
         'can_approve_visits': bool(is_tenant_self_service or request.user.is_superuser),
         'can_accept_unit_requests': False,
         'today': timezone.localdate(),
@@ -2830,6 +2844,69 @@ def guest_visit_list(request):
 def guest_visit_camera(request):
     """Standalone same-origin camera page used by the Guest Visit form."""
     return render(request, 'operations/guest_visit/camera.html')
+
+
+@login_required
+def guest_visit_edit(request, pk):
+    """Allow Super Admin and the owning Company Admin to update visitor details."""
+    if not (request.user.is_superuser or get_user_company(request)):
+        return HttpResponseForbidden('Only Super Admin or Company Admin can update guest visit details.')
+
+    visit = get_object_or_404(
+        GuestVisit.objects.select_related('tenant', 'unit', 'unit__company', 'purpose_of_visit'),
+        pk=pk,
+        tenant__in=_guest_visit_tenant_queryset(request),
+    )
+    if visit.checked_in_at or visit.checked_out_at:
+        messages.error(request, 'A visitor record cannot be edited after check-in. Use the visitor history for audit details.')
+        return redirect('guest_visit_list')
+
+    purposes = PurposeOfVisit.objects.filter(status=True).order_by('name')
+    errors = {}
+    if request.method == 'POST':
+        guest_name = request.POST.get('guest_name', '').strip()
+        mobile = request.POST.get('guest_mobile_number', '').strip()
+        purpose = purposes.filter(pk=request.POST.get('purpose_of_visit')).first()
+        visit_date = parse_date(request.POST.get('visit_date', ''))
+        raw_time = request.POST.get('visit_time', '').strip()
+        from django.utils.dateparse import parse_time
+        visit_time = parse_time(raw_time) if raw_time else None
+        try:
+            additional = int(request.POST.get('additional_visitors', '0'))
+            if not 0 <= additional <= 100:
+                raise ValueError
+        except (TypeError, ValueError):
+            additional = None
+            errors['additional_visitors'] = 'Enter a number from 0 to 100.'
+        if not guest_name:
+            errors['guest_name'] = 'Guest name is required.'
+        if not mobile or validate_mobile_number(mobile):
+            errors['guest_mobile_number'] = validate_mobile_number(mobile) or 'Guest mobile number is required.'
+        if not purpose:
+            errors['purpose_of_visit'] = 'Select a valid purpose of visit.'
+        if not visit_date:
+            errors['visit_date'] = 'Enter a valid visit date.'
+        if raw_time and visit_time is None:
+            errors['visit_time'] = 'Enter a valid visit time.'
+        if not errors:
+            visit.guest_name = guest_name
+            visit.guest_mobile_number = mobile
+            visit.additional_visitors = additional
+            visit.purpose_of_visit = purpose
+            visit.visit_date = visit_date
+            visit.visit_time = visit_time
+            visit.vehicle_details = request.POST.get('vehicle_details', '').strip()
+            visit.notes = request.POST.get('notes', '').strip()
+            visit.full_clean()
+            visit.save()
+            messages.success(request, 'Guest visitor details updated successfully.')
+            return redirect('guest_visit_list')
+
+    return render(request, 'operations/guest_visit/edit.html', {
+        'visit': visit,
+        'purposes': purposes,
+        'errors': errors,
+    })
 
 
 @login_required
@@ -2845,7 +2922,9 @@ def guest_visit_create(request):
     is_security_role = bool(building_staff and not is_tenant_self_service)
     if is_tenant_self_service and not tenant_profile.status:
         return HttpResponseForbidden('Your tenant account is inactive.')
-    if not is_staff_role and not is_tenant_self_service:
+    # Guest registration is restricted to Security, Super Admin, and Tenant self-service.
+    # Company Admin can view company-scoped visitor records but cannot register visitors.
+    if not (request.user.is_superuser or building_staff or is_tenant_self_service):
         messages.error(request, 'You do not have permission to register a guest visit.')
         return redirect('guest_visit_list')
 

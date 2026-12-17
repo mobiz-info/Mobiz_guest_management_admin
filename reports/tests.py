@@ -17,6 +17,7 @@ from operations.models import (
     Building,
     Company,
     CompanyStaff,
+    BuildingStaff,
     GuestVisit,
     IDTag,
     IDTagIssue,
@@ -91,6 +92,16 @@ class TenantReportsWorkflowTests(TestCase):
             status=IDTag.STATUS_AVAILABLE,
         )
 
+    def _create_security_user(self):
+        user = User.objects.create_user(
+            username=f'security-{User.objects.count()}',
+            password='test-password',
+        )
+        BuildingStaff.objects.create(
+            user=user, building=self.building, staff_name='Test Security',
+        )
+        return user
+
     def _create_visit(self, name='Rahul', additional_visitors=0, checked_in=False):
         visit = GuestVisit.objects.create(
             tenant=self.tenant,
@@ -114,11 +125,11 @@ class TenantReportsWorkflowTests(TestCase):
         response = self.client.post(
             reverse('guest_visit_create'),
             {
-                'visit_type': GuestVisit.TYPE_WALK_IN,
+                'visit_type': GuestVisit.TYPE_ADVANCE,
                 'building': self.building.pk,
                 'unit': self.unit.pk,
                 'guest_name': 'Rahul',
-                'guest_mobile_number': '8888888888',
+                'guest_mobile_number': '9842716350',
                 'additional_visitors': '4',
                 'visitor_id_card_number': 'VIS-100',
                 'purpose_of_visit': self.purpose.pk,
@@ -136,7 +147,7 @@ class TenantReportsWorkflowTests(TestCase):
 
     def test_check_in_issues_exactly_one_tag_for_multiple_visitors(self):
         visit = self._create_visit(additional_visitors=4)
-        self.client.force_login(self.user)
+        self.client.force_login(self._create_security_user())
 
         response = self.client.post(
             reverse('guest_visit_check_in', args=[visit.pk]),
@@ -167,11 +178,7 @@ class TenantReportsWorkflowTests(TestCase):
         self.tag.status = IDTag.STATUS_ISSUED
         self.tag.save(update_fields=['status'])
 
-        staff_user = User.objects.create_user(
-            username='company-staff',
-            password='test-password',
-        )
-        CompanyStaff.objects.create(user=staff_user, company=self.company)
+        staff_user = self._create_security_user()
         self.client.force_login(staff_user)
 
         response = self.client.post(reverse('id_tag_return', args=[issue.pk]))
@@ -264,9 +271,14 @@ class TenantReportsWorkflowTests(TestCase):
         self.assertNotContains(response, 'Other Guest')
 
     def test_hold_document_can_be_recorded_and_collected(self):
-        self.client.force_login(self.user)
+        self.client.force_login(self._create_security_user())
+        visit = self._create_visit()
+        # Hold Documents are available for visits that have received an ID tag.
+        IDTagIssue.objects.create(visit=visit, tag=self.tag)
+        self.tag.status = IDTag.STATUS_ISSUED
+        self.tag.save(update_fields=['status'])
         response = self.client.post(reverse('hold_document_create'), {
-            'visit': self._create_visit().pk,
+            'visit': visit.pk,
             'item_name': 'Passport',
             'description': 'Original passport held at security',
             'quantity': '1',

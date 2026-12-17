@@ -377,7 +377,7 @@ class GuestVisitDetailSerializer(GuestVisitListSerializer):
         )
 
 
-class HouseholderAdvanceVisitCreateSerializer(serializers.Serializer):
+class ResidentGuestVisitInputSerializer(serializers.Serializer):
     guest_name = serializers.CharField(max_length=150, required=True)
     guest_mobile_number = serializers.CharField(max_length=30, required=True)
     purpose_of_visit = serializers.CharField(required=True)
@@ -411,7 +411,7 @@ class HouseholderAdvanceVisitCreateSerializer(serializers.Serializer):
         return purpose.pk
 
 
-class TenantAdvanceVisitCreateSerializer(HouseholderAdvanceVisitCreateSerializer):
+class TenantAdvanceVisitCreateSerializer(ResidentGuestVisitInputSerializer):
     unit = serializers.IntegerField(required=True)
 
     def validate_unit(self, value):
@@ -437,7 +437,7 @@ class TenantWalkInVisitCreateSerializer(TenantAdvanceVisitCreateSerializer):
     pass
 
 
-class SecurityWalkInVisitCreateSerializer(HouseholderAdvanceVisitCreateSerializer):
+class SecurityWalkInVisitCreateSerializer(ResidentGuestVisitInputSerializer):
     """Security registers a walk-in guest against a tenant/unit in its assigned building."""
     tenant = serializers.IntegerField(required=True)
     unit = serializers.IntegerField(required=True)

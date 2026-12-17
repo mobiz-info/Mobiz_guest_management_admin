@@ -33,6 +33,12 @@ Validation and business errors generally return:
 }
 ```
 
+## Browser admin login and CSRF (deployment)
+
+The browser portal login at `/login/` uses Django session authentication and CSRF protection. It is separate from the mobile JWT endpoints above. Do not remove CSRF middleware or exempt the login form. Configure `CSRF_TRUSTED_ORIGINS` on the server with the exact public origin (scheme, host and port), for example `http://68.183.94.11:8084` for the URL shown in the reported 403 screenshot. Prefer HTTPS for production. If HTTPS terminates at a reverse proxy, set `USE_X_FORWARDED_PROTO=True` only when that trusted proxy overwrites `X-Forwarded-Proto`. Keep secure-cookie flags enabled only when serving the site over HTTPS. The login page now explicitly ensures the CSRF cookie is issued.
+
+The Swagger/OpenAPI endpoint documents request bodies and the common success/error response envelopes. Check `/api/schema/` after deployment; the API docs page at `/api/docs/` reads this live schema.
+
 ## 2. Login
 
 ### Tenant login
@@ -67,7 +73,7 @@ All Tenant endpoints below require a Tenant JWT. Records are scoped to the authe
 | GET | `/tenant/units/` | Active allocated units |
 | GET | `/tenant/dashboard/` | Dashboard statistics |
 | POST | `/tenant/guest-visits/advance/` | Create advance booking |
-| GET | `/tenant/guest-visits/` | List own guest visits |
+| GET | `/tenant/guest-visits/` | List own guest visits; supports `?search=`, `?status=`, `?visit_type=`, `?date_from=`, `?date_to=` |
 | GET | `/tenant/guest-visits/pending-approvals/` | Pending requests awaiting Tenant action |
 | POST | `/tenant/guest-visits/{id}/approve/` | Approve a walk-in |
 | POST | `/tenant/guest-visits/{id}/reject/` | Reject a walk-in |
@@ -92,7 +98,7 @@ Required JSON fields:
   "unit": 12,
   "guest_name": "Alex Thomas",
   "guest_mobile_number": "9876543210",
-  "purpose_of_visit": "PURPOSE_UUID",
+  "purpose_of_visit": 3,
   "visit_date": "2026-12-20"
 }
 ```
@@ -103,9 +109,9 @@ The `unit` must be actively allocated to the logged-in Tenant. Advance bookings 
 
 ### Walk-in approval
 
-Walk-ins are registered by Building Security, not by Tenant. Tenant app should call `GET /tenant/guest-visits/pending-approvals/` to display requests (including Security-registered walk-ins and any legacy Householder-originated pending advance requests). Approve with `POST /tenant/guest-visits/{id}/approve/` or reject with `POST /tenant/guest-visits/{id}/reject/`. Approval creates the Gate Pass and QR data. A Tenant cannot approve another Tenant's visit or process an advance booking through these approval endpoints.
+Walk-ins are registered by Building Security, not by Tenant. Tenant app should call `GET /tenant/guest-visits/pending-approvals/` to display requests (including Security-registered walk-ins). Approve with `POST /tenant/guest-visits/{id}/approve/` or reject with `POST /tenant/guest-visits/{id}/reject/`. Approval creates the Gate Pass and QR data. A Tenant cannot approve another Tenant's visit or process an advance booking through these approval endpoints.
 
-The legacy `POST /tenant/guest-visits/walk-in/` route is retained for compatibility but now returns `403 Forbidden`; do not use it in the Tenant app.
+`POST /tenant/guest-visits/walk-in/` is not a resident registration flow; Security registers walk-ins through `/security/guest-visits/walk-in/`.
 
 ## 4. Building Security Mobile App
 
@@ -147,14 +153,14 @@ Required JSON fields:
   "unit": 12,
   "guest_name": "Alex Thomas",
   "guest_mobile_number": "9876543210",
-  "purpose_of_visit": "PURPOSE_UUID",
+  "purpose_of_visit": 3,
   "visit_date": "2026-12-14"
 }
 ```
 
 Optional fields: `visit_time`, `vehicle_details`, `additional_visitors`, `accompanying_people`, `notes`, and `guest_photo`.
 
-The selected Tenant must have an active allocation to the selected Unit, and the Unit must belong to the Security user's assigned Building. The request is created as `pending`, with `unit_approval_status: approved` and `tenant_approval_status: pending`. The Tenant is notified to approve or reject. A Gate Pass is not issued until Tenant approval.
+The selected Tenant must have an active allocation to the selected Unit, and the Unit must belong to the Security user's assigned Building. The request is created as `pending` with `tenant_approval_status: pending`. No Unit approval is required. The active Tenant is notified to approve or reject. A Gate Pass is not issued until Tenant approval.
 
 ### Verify Gate Pass
 
@@ -237,3 +243,84 @@ Use `gate_pass_code` (or `code`) or `visit_id`. Check-out requires a recorded ch
 ## 6. Deployment verification
 
 The OpenAPI `servers` URL is generated from the request host. Verify the exact public API base URL and TLS/reverse-proxy configuration on the deployed server before configuring the mobile apps. A successful schema response confirms that the documentation endpoint is reachable; each login and business endpoint still needs to be tested against the deployed database and credentials.
+
+
+## Resident authentication architecture
+
+There is one resident role: **Tenant**. Both Owner and Rental accounts authenticate through `POST /tenant/auth/login/` and use the same `/tenant/` APIs. The authenticated profile returns `tenant_type` (`owner` or `rental`) as a Tenant attribute. `Unit` remains the physical apartment/flat and is never an API role or login identity. Tenant data access is scoped to the authenticated Tenant and its active allocations.
+
+No Householder login, authentication, permission, serializer, view, or `/householder/` API namespace is provided. Security remains a separate BuildingStaff role with Building-scoped access.
+
+
+## 7. Extended Tenant endpoints
+
+All endpoints below require a Tenant JWT and return only records belonging to the authenticated Tenant.
+
+| Method | URL | Purpose |
+|---|---|---|
+| GET | `/tenant/family-members/` | List Tenant family members |
+| GET | `/tenant/staff-members/` | List active Tenant staff members |
+| GET | `/tenant/guest-visits/upcoming/` | Upcoming visits for the authenticated Tenant |
+| POST | `/tenant/auth/change-password/` | Change Tenant password; requires old_password, new_password and confirm_password |
+
+## 8. Extended Security endpoints
+
+All endpoints below require a Security JWT and `IsBuildingSecurity`. All resources are scoped to the authenticated Security account's assigned Building.
+
+| Method | URL | Purpose |
+|---|---|---|
+| GET | `/security/dashboard/` | Today's visitors, pending approvals, active/check-out counts, available ID inventory and held documents |
+| GET | `/security/building/` | Assigned Building details |
+| GET | `/security/tenants/` | Active Tenants and their active Units; supports `?search=` |
+| GET | `/security/tenants/{pk}/` | Tenant detail and active Units |
+| GET | `/security/units/` | Active Units; supports `?search=` |
+| GET | `/security/units/{pk}/` | Unit detail |
+| POST | `/security/guest-visits/walk-in/` | Register walk-in for Tenant approval |
+| GET | `/security/gate-passes/{code}/` | Gate Pass lookup and verification |
+| POST | `/security/verify/` | Verify QR/Gate Pass code using `{"code":"ENT-..."}` |
+| POST | `/security/check-in/` | Check in approved visitor; existing workflow allocates one ID Tag |
+| POST | `/security/check-out/` | Check out after required ID/tag returns |
+| GET | `/security/visitors/active/` | Active visitors |
+| GET | `/security/visitors/history/` | Visitor history; supports `?search=`, `?status=`, `?date_from=`, `?date_to=`, `?tenant_id=`, `?unit_id=` |
+| GET | `/security/guest-visits/` | Alias for Building-scoped visit history with the same filters |
+| GET | `/security/guest-visits/{pk}/` | Visit detail in assigned Building |
+| GET | `/security/visitors/{pk}/` | Visitor detail |
+| GET | `/security/id-cards/` | Dynamic ID card inventory (existing `IDTag` records with `tag_type=dynamic`) |
+| GET | `/security/id-tags/` | ID Tag inventory; supports `?status=` |
+| GET | `/security/id-tags/history/` | ID Tag issue/return history |
+| POST | `/security/return-id-card/` | Return visitor's original identity document recorded at check-in |
+| POST | `/security/return-id-tag/` | Return issued ID Tag |
+| GET | `/security/hold-documents/` | List Hold Documents; supports `?status=` and `?search=` |
+| POST | `/security/hold-documents/` | Create Hold Document; `visit_id` is required to enforce Building ownership |
+| GET | `/security/hold-documents/{pk}/` | Hold Document detail |
+| POST | `/security/hold-documents/{pk}/collect/` | Mark held item/document as collected; cannot collect twice |
+
+### Hold Document create example
+
+```json
+{
+  "visit_id": 45,
+  "person_type": "guest",
+  "person_name": "Alex Thomas",
+  "person_mobile": "9876543210",
+  "item_name": "Passport",
+  "description": "Original passport retained at reception",
+  "quantity": 1,
+  "reference_number": "HD-2026-001",
+  "notes": "Return on visitor checkout"
+}
+```
+
+`person_type` must be one of `guest`, `tenant`, `staff`, or `other`; `quantity` must be a positive integer. The API requires a related `visit_id` because the existing HoldDocument model has no Building foreign key. This ensures a Security user cannot create or read an unscoped document for another Building.
+
+### Existing data model limitation: ID Cards
+
+The inspected project does not contain a separate ID Card inventory model. Visitor original identity documents are tracked on `GuestVisit` (`id_received_at`, `id_returned_at`, and related fields). Dynamic/predefined physical tags are tracked by `IDTag` and `IDTagIssue`. Accordingly, `/security/id-cards/` reports existing dynamic `IDTag` records; it does not introduce a new table or pretend that a separate card model exists. Card/tag issuance for a visitor continues through the existing check-in workflow, and tag returns use `/security/return-id-tag/`.
+
+### Company Admin / Security account management
+
+The existing browser Security account creation/edit workflow is restricted to `request.user.is_superuser` (Super Admin), not Company Admin. No Company Admin permission is added to Security account management, because that would broaden the existing privilege model. Security authentication remains a separate `BuildingStaff` account. The existing web account management remains unchanged.
+
+## 9. Implementation status and limitations
+
+The API implementation reuses the existing Django models and does not add or alter database models. There is no logout/revocation endpoint in the current JWT configuration; access tokens expire and refresh is provided by `/auth/token/refresh/`. No new password-change API is exposed because the inspected API did not previously define a secure password-change workflow. Runtime verification must be performed in the project's supported Python/Django environment before deployment.

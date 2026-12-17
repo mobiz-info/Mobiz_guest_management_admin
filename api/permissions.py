@@ -1,22 +1,5 @@
 from rest_framework import permissions
-from operations.models import Unit, Tenant, CompanyStaff, BuildingStaff
-
-
-def get_active_unit(user):
-    """
-    Returns the active Unit associated with the user, or None.
-    """
-    if not user or not user.is_authenticated:
-        return None
-    return Unit.objects.select_related(
-        'building', 'company', 'work_site', 'floor', 'establishment_type'
-    ).filter(
-        user=user,
-        status=True,
-        building__status=True,
-        company__status=True,
-        work_site__status=True,
-    ).first()
+from operations.models import Tenant, BuildingStaff
 
 
 def get_active_tenant(user):
@@ -50,22 +33,6 @@ def get_active_building_staff(user):
     ).first()
 
 
-class IsHouseholder(permissions.BasePermission):
-    """
-    Allows access only to authenticated Householder / Unit accounts.
-    """
-    message = "Access restricted to authorized Householder accounts."
-
-    def has_permission(self, request, view):
-        if not (request.user and request.user.is_authenticated):
-            return False
-        unit = get_active_unit(request.user)
-        if unit:
-            request.unit = unit
-            return True
-        return False
-
-
 class IsTenant(permissions.BasePermission):
     """
     Allows access only to authenticated Tenant accounts.
@@ -75,40 +42,6 @@ class IsTenant(permissions.BasePermission):
     def has_permission(self, request, view):
         if not (request.user and request.user.is_authenticated):
             return False
-        tenant = get_active_tenant(request.user)
-        if tenant:
-            request.tenant = tenant
-            return True
-        return False
-
-
-def get_active_building_staff(user):
-    """Return the active Security profile assigned to an active Building."""
-    if not user or not user.is_authenticated:
-        return None
-    return BuildingStaff.objects.select_related(
-        'building', 'building__company', 'building__work_site'
-    ).filter(
-        user=user, status=True, building__status=True,
-        building__company__status=True, building__work_site__status=True,
-    ).first()
-
-
-class IsHouseholderOrTenant(permissions.BasePermission):
-    """
-    Allows access to either an active Householder or an active Tenant account.
-    """
-    message = "Access restricted to authorized Householders or Tenants."
-
-    def has_permission(self, request, view):
-        if not (request.user and request.user.is_authenticated):
-            return False
-        if request.user.is_superuser:
-            return True
-        unit = get_active_unit(request.user)
-        if unit:
-            request.unit = unit
-            return True
         tenant = get_active_tenant(request.user)
         if tenant:
             request.tenant = tenant
@@ -129,7 +62,3 @@ class IsBuildingSecurity(permissions.BasePermission):
             return True
         return False
 
-
-# Backward-compatible import name; security access is no longer granted to tenants.
-class IsTenantSecurityAuthorized(IsBuildingSecurity):
-    pass

@@ -442,9 +442,15 @@ COMPANY_REPORTS = {
     'staff-report': ('Staff Details Report', 'staff_report'),
 }
 
-# Tenant users do not have a Reports section. Their dashboard contains
-# only their own operational modules (Family Members and Advance Visits).
-TENANT_REPORTS = {}
+# Tenant reports are limited to the authenticated tenant's own visits and
+# ID-tag records associated with their allocated building(s).
+TENANT_REPORTS = {
+    'guest-visit': ('Guest Visit Report', 'guest_visit'),
+    'visit-duration': ('Visit Duration Report', 'visit_duration'),
+    'id-card-issue': ('ID Card Issue Report', 'id_card_issue'),
+    'id-card-return': ('ID Card Return Report', 'id_card_return'),
+    'active-id-tags': ('Active ID Tags Report', 'active_id_tags'),
+}
 
 SECURITY_REPORTS = {
     'guest-visit': ('Guest Visit Report', 'guest_visit'),
@@ -484,6 +490,10 @@ SUPERADMIN_REPORTS = {
 def _available_reports(request):
     if request.user.is_superuser:
         return SUPERADMIN_REPORTS
+
+    tenant = getattr(request.user, 'tenant_profile', None)
+    if tenant is not None and tenant.status:
+        return TENANT_REPORTS
 
     if hasattr(request.user, 'building_staff'):
         try:
@@ -1678,8 +1688,8 @@ def report_detail(request, report_type):
 
     scope, obj = _report_scope(request)
 
-    if report_type in SECURITY_REPORTS:
-        if scope != 'building' or not obj:
+    if report_type in SECURITY_REPORTS and scope in ('building', 'tenant'):
+        if not obj:
             raise Http404
 
         if report_type == 'staff-report':
@@ -1855,9 +1865,10 @@ def report_detail(request, report_type):
         elif report_type in ('id-card-issue', 'id-card-return'):
             qs = _tag_issue_queryset(request)
             if report_type == 'id-card-return':
-                qs = qs.filter(status=IDTagIssue.STATUS_RETURNED)
+                # Keep outstanding issues visible in the return report so Security
+                # can identify tags that have not yet been returned.
                 qs, start_date, end_date = _date_range(
-                    request, 'returned_at', qs
+                    request, 'issued_at', qs
                 )
             else:
                 qs, start_date, end_date = _date_range(
@@ -1955,7 +1966,7 @@ def report_detail(request, report_type):
         elif report_type == 'id-card-issue':
             security_status_choices = IDTagIssue.STATUS_CHOICES
         elif report_type == 'id-card-return':
-            security_status_choices = [(IDTagIssue.STATUS_RETURNED, 'Returned')]
+            security_status_choices = IDTagIssue.STATUS_CHOICES
         elif report_type == 'hold-document-summary':
             security_status_choices = HoldDocument.STATUS_CHOICES
         elif report_type == 'staff-report':
@@ -1976,7 +1987,8 @@ def report_detail(request, report_type):
             'can_return_tags': False,
             'is_superadmin': False,
             'is_company_admin': False,
-            'is_security': True,
+            'is_security': scope == 'building',
+            'is_tenant': scope == 'tenant',
             'show_date_filters': report_type in (
                 'guest-visit', 'visit-duration', 'id-card-issue',
                 'id-card-return', 'hold-document-summary',

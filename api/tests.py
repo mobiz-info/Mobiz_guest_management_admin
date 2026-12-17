@@ -76,7 +76,7 @@ class MobizAPIBaseTestCase(APITestCase):
             status=True,
         )
 
-        # 3. Unit 1 & Householder 1
+        # 3. Unit 1 & Tenant 1
         self.u1_user = User.objects.create_user(username="unit101", password="Password123!", email="unit101@alpha.com")
         self.unit1 = Unit.objects.create(
             company=self.company,
@@ -92,7 +92,7 @@ class MobizAPIBaseTestCase(APITestCase):
             status=True,
         )
 
-        # 4. Unit 2 & Householder 2 (for isolation testing)
+        # 4. Unit 2 & Tenant 2 (for isolation testing)
         self.u2_user = User.objects.create_user(username="unit102", password="Password123!", email="unit102@alpha.com")
         self.unit2 = Unit.objects.create(
             company=self.company,
@@ -142,12 +142,6 @@ class MobizAPIBaseTestCase(APITestCase):
             status=IDTag.STATUS_AVAILABLE,
         )
 
-    def login_as_householder(self):
-        resp = self.client.post('/api/householder/auth/login/', {'username': 'unit101', 'password': 'Password123!'})
-        token = resp.data['data']['access']
-        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
-        return resp
-
     def login_as_tenant(self):
         resp = self.client.post('/api/tenant/auth/login/', {'username': 'tenant_john', 'password': 'Password123!'})
         token = resp.data['data']['access']
@@ -183,13 +177,36 @@ class MobizAPITests(MobizAPIBaseTestCase):
     # 1. AUTHENTICATION & LOGIN TESTS
     # ---------------------------------------------------------
 
-    def test_householder_login_success(self):
-        resp = self.client.post('/api/householder/auth/login/', {'username': 'unit101', 'password': 'Password123!'})
-        self.assertEqual(resp.status_code, status.HTTP_200_OK)
-        self.assertTrue(resp.data['success'])
-        self.assertIn('access', resp.data['data'])
-        self.assertEqual(resp.data['data']['user']['role'], 'householder')
-        self.assertEqual(resp.data['data']['user']['unit']['name'], '101')
+    def test_unit_account_has_no_resident_api_role_or_login(self):
+        tenant_login = self.client.post(
+            '/api/tenant/auth/login/',
+            {'username': 'unit101', 'password': 'Password123!'},
+        )
+        self.assertEqual(tenant_login.status_code, status.HTTP_403_FORBIDDEN)
+        unified_login = self.client.post(
+            '/api/auth/login/',
+            {'username': 'unit101', 'password': 'Password123!'},
+        )
+        self.assertEqual(unified_login.status_code, status.HTTP_403_FORBIDDEN)
+        for path in (
+            '/api/householder/auth/login/',
+            '/api/householder/auth/me/',
+            '/api/householder/unit/',
+            '/api/householder/dashboard/',
+            '/api/householder/guest-visits/advance/',
+            '/api/householder/',
+        ):
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND, path)
+
+    def test_owner_and_rental_share_tenant_login(self):
+        owner = self.client.post(
+            '/api/tenant/auth/login/',
+            {'username': 'tenant_alice', 'password': 'Password123!'},
+        )
+        self.assertEqual(owner.status_code, status.HTTP_200_OK)
+        self.assertEqual(owner.data['data']['user']['role'], 'tenant')
+        self.assertEqual(owner.data['data']['user']['tenant']['tenant_type'], 'owner')
 
     def test_tenant_login_success(self):
         resp = self.client.post('/api/tenant/auth/login/', {'username': 'tenant_john', 'password': 'Password123!'})
@@ -198,6 +215,7 @@ class MobizAPITests(MobizAPIBaseTestCase):
         self.assertIn('access', resp.data['data'])
         self.assertEqual(resp.data['data']['user']['role'], 'tenant')
         self.assertEqual(resp.data['data']['user']['tenant']['full_name'], 'John Doe')
+        self.assertEqual(resp.data['data']['user']['tenant']['tenant_type'], 'rental')
 
     def test_unified_login(self):
         resp = self.client.post('/api/auth/login/', {'username': 'tenant_john', 'password': 'Password123!'})
@@ -206,14 +224,10 @@ class MobizAPITests(MobizAPIBaseTestCase):
         self.assertEqual(resp.data['data']['user']['role'], 'tenant')
 
     def test_login_invalid_password(self):
-        resp = self.client.post('/api/householder/auth/login/', {'username': 'unit101', 'password': 'WrongPassword'})
+        resp = self.client.post('/api/tenant/auth/login/', {'username': 'tenant_john', 'password': 'WrongPassword'})
         self.assertEqual(resp.status_code, status.HTTP_401_UNAUTHORIZED)
         self.assertFalse(resp.data['success'])
 
-    def test_householder_cannot_login_at_tenant_endpoint(self):
-        resp = self.client.post('/api/tenant/auth/login/', {'username': 'unit101', 'password': 'Password123!'})
-        self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
-        self.assertFalse(resp.data['success'])
 
 
     def test_security_login_and_profile(self):
@@ -246,6 +260,15 @@ class MobizAPITests(MobizAPIBaseTestCase):
         response = self.client.get('/api/security/visitors/active/')
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
+    def test_tenant_and_security_notification_routes_are_role_scoped(self):
+        self.login_as_tenant()
+        tenant_to_security = self.client.get('/api/security/notifications/')
+        self.assertEqual(tenant_to_security.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.login_as_security()
+        security_to_tenant = self.client.get('/api/tenant/notifications/')
+        self.assertEqual(security_to_tenant.status_code, status.HTTP_403_FORBIDDEN)
+
     def test_security_login_rejects_non_security_user(self):
         resp = self.client.post(
             '/api/security/auth/login/',
@@ -253,32 +276,6 @@ class MobizAPITests(MobizAPIBaseTestCase):
         )
         self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
         self.assertFalse(resp.data['success'])
-
-    # ---------------------------------------------------------
-    # 2. HOUSEHOLDER PROFILE, UNIT & DASHBOARD
-    # ---------------------------------------------------------
-
-    def test_householder_unit_and_profile_api(self):
-        self.login_as_householder()
-        resp_me = self.client.get('/api/householder/auth/me/')
-        self.assertEqual(resp_me.status_code, status.HTTP_200_OK)
-        self.assertEqual(resp_me.data['data']['unit_name'], '101')
-
-        resp_unit = self.client.get('/api/householder/unit/')
-        self.assertEqual(resp_unit.status_code, status.HTTP_200_OK)
-        self.assertEqual(resp_unit.data['data']['name'], '101')
-        self.assertEqual(resp_unit.data['data']['building_name'], 'Alpha Tower')
-        self.assertEqual(resp_unit.data['data']['current_tenant']['full_name'], 'John Doe')
-
-    def test_householder_dashboard_stats(self):
-        self.login_as_householder()
-        resp = self.client.get('/api/householder/dashboard/')
-        self.assertEqual(resp.status_code, status.HTTP_200_OK)
-        self.assertIn('total_guests', resp.data['data'])
-        self.assertIn('pending_walk_in_requests', resp.data['data'])
-        self.assertIn('pending_advance_requests', resp.data['data'])
-        self.assertIn('approved_gate_passes', resp.data['data'])
-        self.assertIn('active_visitors', resp.data['data'])
 
     # ---------------------------------------------------------
     # 3. TENANT PROFILE, UNITS & DASHBOARD
@@ -340,82 +337,7 @@ class MobizAPITests(MobizAPIBaseTestCase):
         self.assertTrue(gate_pass_data['qr_code_image'].startswith('data:image/png;base64,'))
         self.assertEqual(len(gate_pass_data['accompanying_people']), 2)
 
-        # Verify notification created for Householder
-        notif = Notification.objects.filter(recipient=self.u1_user).first()
-        self.assertIsNotNone(notif)
-        self.assertEqual(notif.notification_type, Notification.TYPE_GATE_PASS_ISSUED)
-
-    # ---------------------------------------------------------
-    # 5. WORKFLOW B: HOUSEHOLDER ADVANCE GUEST VISIT
-    # (Request sent to Tenant -> Tenant approves/rejects -> Gate pass only after approval)
-    # ---------------------------------------------------------
-
-    def test_workflow_b_householder_advance_visit_full_lifecycle(self):
-        # 1. Householder creates advance request
-        self.login_as_householder()
-        payload = {
-            'guest_name': 'David Miller',
-            'guest_mobile_number': '9876543299',
-            'purpose_of_visit': str(self.purpose2.id),
-            'visit_date': str(date.today() + timedelta(days=1)),
-            'visit_time': '10:00:00',
-            'notes': 'Plumber service',
-        }
-        resp = self.client.post('/api/householder/guest-visits/advance/', payload, format='json')
-        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
-        visit_id = resp.data['data']['id']
-        self.assertEqual(resp.data['data']['status'], 'pending')
-        self.assertEqual(resp.data['data']['unit_approval_status'], 'approved')
-        self.assertEqual(resp.data['data']['tenant_approval_status'], 'pending')
-        self.assertIsNone(resp.data['data']['gate_pass_code'])
-
-        # Check tenant received notification
-        notif = Notification.objects.filter(recipient=self.t1_user, visit_id=visit_id).first()
-        self.assertIsNotNone(notif)
-        self.assertEqual(notif.notification_type, Notification.TYPE_ADVANCE_REQUEST)
-
-        # 2. Tenant views pending approvals
-        self.login_as_tenant()
-        pending_resp = self.client.get('/api/tenant/guest-visits/pending-approvals/')
-        self.assertEqual(pending_resp.status_code, status.HTTP_200_OK)
-        pending_ids = [v['id'] for v in pending_resp.data['data']]
-        self.assertIn(visit_id, pending_ids)
-
-        # 3. Tenant approves request
-        appr_resp = self.client.post(f'/api/tenant/guest-visits/{visit_id}/approve/')
-        self.assertEqual(appr_resp.status_code, status.HTTP_200_OK)
-        self.assertTrue(appr_resp.data['success'])
-        self.assertEqual(appr_resp.data['data']['status'], 'approved')
-        self.assertTrue(appr_resp.data['data']['gate_pass_code'].startswith('ENT-'))
-
-        # 4. Householder can now retrieve generated Gate Pass
-        self.login_as_householder()
-        gp_resp = self.client.get(f'/api/householder/gate-passes/{visit_id}/')
-        self.assertEqual(gp_resp.status_code, status.HTTP_200_OK)
-        self.assertEqual(gp_resp.data['data']['id'], visit_id)
-        self.assertTrue(gp_resp.data['data']['qr_code_image'].startswith('data:image/png;base64,'))
-
-    def test_workflow_b_tenant_rejection(self):
-        self.login_as_householder()
-        payload = {
-            'guest_name': 'Sales Person',
-            'guest_mobile_number': '9876543200',
-            'purpose_of_visit': str(self.purpose1.id),
-            'visit_date': str(date.today()),
-        }
-        create_resp = self.client.post('/api/householder/guest-visits/advance/', payload, format='json')
-        visit_id = create_resp.data['data']['id']
-
-        # Tenant rejects
-        self.login_as_tenant()
-        rej_resp = self.client.post(f'/api/tenant/guest-visits/{visit_id}/reject/')
-        self.assertEqual(rej_resp.status_code, status.HTTP_200_OK)
-        self.assertEqual(rej_resp.data['data']['status'], 'denied')
-
-        # Visit in DB has no gate pass code
-        visit = GuestVisit.objects.get(pk=visit_id)
-        self.assertEqual(visit.status, 'denied')
-        self.assertIsNone(visit.gate_pass_code)
+        
 
     # ---------------------------------------------------------
     # 6. WORKFLOW C: SECURITY-REGISTERED WALK-IN
@@ -537,63 +459,34 @@ class MobizAPITests(MobizAPIBaseTestCase):
     def test_notification_apis(self):
         # Create test notification
         notif = Notification.objects.create(
-            recipient=self.u1_user,
+            recipient=self.t1_user,
             title="System Alert",
             message="Maintenance tonight at 10 PM",
             notification_type=Notification.TYPE_GENERAL,
         )
 
-        self.login_as_householder()
+        self.login_as_tenant()
         # List
-        list_resp = self.client.get('/api/householder/notifications/')
+        list_resp = self.client.get('/api/tenant/notifications/')
         self.assertEqual(list_resp.status_code, status.HTTP_200_OK)
         self.assertEqual(len(list_resp.data['data']), 1)
 
         # Unread count
-        count_resp = self.client.get('/api/householder/notifications/unread-count/')
+        count_resp = self.client.get('/api/tenant/notifications/unread-count/')
         self.assertEqual(count_resp.status_code, status.HTTP_200_OK)
         self.assertEqual(count_resp.data['data']['unread_count'], 1)
 
         # Mark as read
-        mark_resp = self.client.post(f'/api/householder/notifications/{notif.id}/read/')
+        mark_resp = self.client.post(f'/api/tenant/notifications/{notif.id}/read/')
         self.assertEqual(mark_resp.status_code, status.HTTP_200_OK)
 
         # Unread count should now be 0
-        count_after = self.client.get('/api/householder/notifications/unread-count/')
+        count_after = self.client.get('/api/tenant/notifications/unread-count/')
         self.assertEqual(count_after.data['data']['unread_count'], 0)
 
     # ---------------------------------------------------------
     # 9. DATA ISOLATION & PERMISSION BOUNDARIES
     # ---------------------------------------------------------
-
-    def test_householder_cannot_access_other_unit_data(self):
-        # Create a visit belonging to Unit 2
-        visit2 = GuestVisit.objects.create(
-            tenant=self.tenant2,
-            unit=self.unit2,
-            guest_name="Private Guest for Unit 102",
-            guest_mobile_number="9876543000",
-            purpose_of_visit=self.purpose1,
-            visit_date=date.today(),
-            status=GuestVisit.STATUS_APPROVED,
-            gate_pass_code="ENT-UNIT2-PASS",
-        )
-
-        # Log in as Unit 1
-        self.login_as_householder()
-
-        # Cannot view Unit 2 visit detail
-        resp_detail = self.client.get(f'/api/householder/guest-visits/{visit2.id}/')
-        self.assertEqual(resp_detail.status_code, status.HTTP_404_NOT_FOUND)
-
-        # Cannot view Unit 2 gate pass
-        resp_gp = self.client.get(f'/api/householder/gate-passes/{visit2.id}/')
-        self.assertEqual(resp_gp.status_code, status.HTTP_404_NOT_FOUND)
-
-        # Unit 1 gate pass list does not include Unit 2's pass
-        resp_list = self.client.get('/api/householder/gate-passes/')
-        codes = [gp['gate_pass_code'] for gp in resp_list.data['data']]
-        self.assertNotIn("ENT-UNIT2-PASS", codes)
 
     def test_tenant_cannot_access_other_tenant_data(self):
         # Create a visit belonging to Tenant 2
@@ -639,10 +532,84 @@ class MobizAPITests(MobizAPIBaseTestCase):
         self.assertIn('/tenant/guest-visits/pending-approvals/', schema_resp.data['paths'])
         self.assertIn('requestBody', schema_resp.data['paths']['/security/guest-visits/walk-in/']['post'])
         self.assertIn('SecurityWalkInRequest', schema_resp.data['components']['schemas'])
+        self.assertIn('requestBody', schema_resp.data['paths']['/tenant/auth/login/']['post'])
+        self.assertIn('requestBody', schema_resp.data['paths']['/security/auth/login/']['post'])
+        self.assertFalse(any('/householder/' in path for path in schema_resp.data['paths']))
+        self.assertIn('requestBody', schema_resp.data['paths']['/tenant/profile/']['patch'])
+        self.assertIn('content', schema_resp.data['paths']['/security/check-in/']['post']['responses']['200'])
+        self.assertIn('MobizSuccessResponse', schema_resp.data['components']['schemas'])
+        self.assertIn('MobizErrorResponse', schema_resp.data['components']['schemas'])
 
         docs_resp = self.client.get('/api/docs/')
         self.assertEqual(docs_resp.status_code, status.HTTP_200_OK)
         self.assertIn(b'swagger-ui', docs_resp.content)
+
+
+    def test_tenant_upcoming_visits_endpoint(self):
+        self.login_as_tenant()
+        response = self.client.get('/api/tenant/guest-visits/upcoming/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_tenant_password_change_requires_current_password(self):
+        self.login_as_tenant()
+        bad = self.client.post('/api/tenant/auth/change-password/', {
+            'old_password': 'wrong-password', 'new_password': 'NewStrongPass!2026',
+            'confirm_password': 'NewStrongPass!2026',
+        }, format='json')
+        self.assertEqual(bad.status_code, status.HTTP_400_BAD_REQUEST)
+        good = self.client.post('/api/tenant/auth/change-password/', {
+            'old_password': 'Password123!', 'new_password': 'NewStrongPass!2026',
+            'confirm_password': 'NewStrongPass!2026',
+        }, format='json')
+        self.assertEqual(good.status_code, status.HTTP_200_OK)
+
+    def test_security_dashboard_is_building_scoped(self):
+        self.create_security_account()
+        self.login_as_security()
+        response = self.client.get('/api/security/dashboard/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['success'])
+        self.assertEqual(response.data['data']['building_id'], self.building.id)
+
+    def test_security_building_and_units_are_scoped(self):
+        self.create_security_account()
+        self.login_as_security()
+        building = self.client.get('/api/security/building/')
+        units = self.client.get('/api/security/units/')
+        unit = self.client.get(f'/api/security/units/{self.unit1.id}/')
+        self.assertEqual(building.status_code, status.HTTP_200_OK)
+        self.assertEqual(units.status_code, status.HTTP_200_OK)
+        self.assertEqual(unit.status_code, status.HTTP_200_OK)
+
+    def test_security_hold_document_create_and_collect(self):
+        self.create_security_account()
+        self.login_as_security()
+        visit = GuestVisit.objects.create(
+            tenant=self.tenant1, unit=self.unit1, guest_name='Hold Doc Guest',
+            guest_mobile_number='9876501111', purpose_of_visit=self.purpose1,
+            visit_date=date.today(), status=GuestVisit.STATUS_APPROVED,
+            gate_pass_code='ENT-HOLD-DOC-TEST',
+        )
+        created = self.client.post('/api/security/hold-documents/', {
+            'visit_id': visit.id, 'person_type': 'guest', 'person_name': 'Hold Doc Guest',
+            'item_name': 'Passport', 'quantity': 1, 'reference_number': 'REF-001',
+        }, format='json')
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+        doc_id = created.data['data']['id']
+        collected = self.client.post(f'/api/security/hold-documents/{doc_id}/collect/')
+        self.assertEqual(collected.status_code, status.HTTP_200_OK)
+        self.assertEqual(collected.data['data']['status'], 'collected')
+
+    def test_security_cannot_access_another_building_unit(self):
+        self.create_security_account()
+        self.login_as_security()
+        other_company = Company.objects.create(name='Other Company', address='Other', country=self.country, state=self.state, district=self.district, area=self.area, status=True)
+        other_site = WorkSite.objects.create(company=other_company, name='Other Site', address='Other', location='Other', status=True)
+        other_building = Building.objects.create(company=other_company, work_site=other_site, name='Other Tower', building_type='apartment', address='Other', location='Other', number_of_floors=1, number_of_flats=1, status=True)
+        other_floor = Floor.objects.create(building=other_building, name='Floor 1', floor_number=1, status=True)
+        other_unit = Unit.objects.create(company=other_company, work_site=other_site, building=other_building, floor=other_floor, establishment_type=self.est_type, name='901', unit_type='flat', status=True)
+        response = self.client.get(f'/api/security/units/{other_unit.id}/')
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
 
 class CompanyLocationCascadeAPITests(APITestCase):

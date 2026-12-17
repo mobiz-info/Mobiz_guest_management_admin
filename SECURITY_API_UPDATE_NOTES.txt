@@ -16,13 +16,25 @@ Header: Authorization: Bearer <access_token>
 
 The Security JWT includes role=security and building_id.
 Security API endpoints are restricted to the Building assigned to the BuildingStaff account.
-Existing Tenant access to the legacy security endpoints is retained for backward compatibility.
+Tenant accounts are not authorized to call Security endpoints.
 The unified /api/auth/login/ endpoint also recognizes active BuildingStaff accounts.
 
-No database file or .git directory is included in this archive.
-Keep your existing local db.sqlite3 and existing .git folder unchanged.
-Copy/extract the project source over your current project only after keeping a backup.
+The source archive includes the existing database and .git directory. Both were preserved byte-for-byte during this refactor.
 
 Validation:
 Python syntax compilation passed for all four changed Python files.
 Django API tests could not be executed in this environment because Django is not installed here.
+
+
+API documentation and deployment notes (2026-12-16):
+- /api/schema/ now publishes JSON request bodies for Tenant and Security login / visit / gate-pass workflows and common JSON success/error response envelopes for every documented operation.
+- Tenant and Security mobile clients should call /api/tenant/auth/login/ and /api/security/auth/login/ respectively, then send Authorization: Bearer <access> on protected API calls. Mobile JWT calls do not use the browser's HTML login form.
+- The browser 403 screenshot is for POST /login/ (Django session login), not /api/tenant/auth/login/. Configure CSRF_TRUSTED_ORIGINS with the exact browser origin including scheme and port. For the screenshot URL, that is http://68.183.94.11:8084. Prefer HTTPS in production. If TLS terminates at a trusted reverse proxy, set USE_X_FORWARDED_PROTO=True only when the proxy securely overwrites X-Forwarded-Proto.
+- Do not disable CsrfViewMiddleware or use csrf_exempt as a workaround. Keep CSRF_COOKIE_SECURE and SESSION_COOKIE_SECURE enabled only when the site is served over HTTPS.
+
+
+Resident architecture correction (2026-12-17):
+- Owner and Rental residents authenticate only as Tenant via /api/tenant/auth/login/.
+- Unit remains the physical apartment model and is not an API authentication role.
+- All /api/householder/ routes, views, permissions, serializers, and schema entries have been removed.
+- Security remains an independent BuildingStaff role and uses its own authentication and Building-scoped endpoints.

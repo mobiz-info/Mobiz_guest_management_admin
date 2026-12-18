@@ -9,3 +9,4 @@ gunicorn==21.2.0
 qrcode==7.4.2
 
 reportlab==4.2.5
+drf-spectacular

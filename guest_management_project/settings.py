@@ -36,6 +36,18 @@ ALLOWED_HOSTS = [host.strip() for host in config('ALLOWED_HOSTS', default='127.0
 
 CSRF_TRUSTED_ORIGINS = [origin.strip() for origin in config('CSRF_TRUSTED_ORIGINS', default='').split(',') if origin.strip()]
 
+# Reverse-proxy support. Set USE_X_FORWARDED_PROTO=true only when the trusted
+# reverse proxy overwrites X-Forwarded-Proto (never trust client-supplied values).
+if config('USE_X_FORWARDED_PROTO', default=False, cast=bool):
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+# Keep cookies compatible with the deployed scheme. Enable *_SECURE only after
+# HTTPS is configured end-to-end for the public application URL.
+CSRF_COOKIE_SECURE = config('CSRF_COOKIE_SECURE', default=False, cast=bool)
+SESSION_COOKIE_SECURE = config('SESSION_COOKIE_SECURE', default=False, cast=bool)
+CSRF_COOKIE_SAMESITE = 'Lax'
+SESSION_COOKIE_SAMESITE = 'Lax'
+
 
 # ---------------------------------------------------------
 # Application definition

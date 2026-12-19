@@ -986,6 +986,18 @@ class SecurityVerifyGatePassAPIView(JWTAPIView):
     """
     permission_classes = [IsBuildingSecurity]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                name='code',
+                type=str,
+                location=OpenApiParameter.PATH,
+                required=True,
+                description='Gate Pass code or QR payload'
+            )
+        ],
+        responses={200: GatePassDetailSerializer}
+    )
     def get(self, request, code=None):
         code = code or request.query_params.get('code')
         if not code:
@@ -997,7 +1009,10 @@ class SecurityVerifyGatePassAPIView(JWTAPIView):
         data['is_valid_for_entry'] = visit.status == GuestVisit.STATUS_APPROVED and not visit.checked_in_at
         data['verification_status'] = 'Valid for Entry' if data['is_valid_for_entry'] else ('Already Checked Out' if visit.checked_out_at else ('Already Checked In' if visit.checked_in_at else 'Not Approved'))
         return api_response(True, "Gate Pass verified.", data)
-
+    @extend_schema(
+        request=GatePassVerifyInputSerializer,
+        responses={200: GatePassDetailSerializer}
+    )
     def post(self, request):
         serializer = GatePassVerifyInputSerializer(data=request.data)
         if not serializer.is_valid():
@@ -2253,7 +2268,16 @@ class OpenAPISchemaAPIView(JWTAPIView):
                 "/security/gate-passes/{code}/": {
                     "get": {
                         "tags": ["Security Services"],
-                        "summary": "Lookup and verify Gate Pass by code"
+                        "summary": "Lookup and verify Gate Pass by code",
+                        "parameters": [
+                            {
+                                "name": "code",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "string"},
+                                "description": "Enter Gate Pass code"
+                            }
+                        ]
                     }
                 },
                 "/security/id-cards/": {

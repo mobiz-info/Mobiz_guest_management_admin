@@ -63,6 +63,7 @@ from api.views import (
     TenantStaffMembersAPIView,
     TenantUpcomingVisitsAPIView,
     TenantChangePasswordAPIView,
+    SecurityStaffMembersAPIView,
 
     # Notifications
     TenantNotificationListAPIView,
@@ -156,7 +157,11 @@ urlpatterns = [
     path('security/notifications/unread-count/', SecurityNotificationUnreadCountAPIView.as_view(), name='api_security_notifications_unread_count'),
     path('security/notifications/<int:pk>/read/', SecurityNotificationMarkReadAPIView.as_view(), name='api_security_notification_mark_read'),
     path('security/notifications/mark-all-read/', SecurityNotificationMarkAllReadAPIView.as_view(), name='api_security_notifications_mark_all_read'),
-
+    path(
+    'security/staff-members/',
+    SecurityStaffMembersAPIView.as_view(),
+    name='api_security_staff_members'
+    ),
     # Master routes
     path('', include(router.urls)),
 ]

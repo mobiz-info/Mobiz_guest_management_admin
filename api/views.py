@@ -1873,6 +1873,40 @@ class SecurityHoldDocumentCollectAPIView(JWTAPIView):
             doc.collected_by = request.user
             doc.save(update_fields=['status', 'collected_at', 'collected_by'])
         return api_response(True, "Document collection recorded.", SecurityHoldDocumentListCreateAPIView.serialize(doc))
+class SecurityStaffMembersAPIView(JWTAPIView):
+    permission_classes = [IsBuildingSecurity]
+
+    def get(self, request):
+        security = request.building_staff
+
+        qs = TenantStaffMember.objects.filter(
+            unit__building_id=security.building_id,
+            status=True,
+            tenant__status=True,
+            unit__status=True
+        ).select_related('tenant', 'unit').order_by('name')
+
+        data = [
+            {
+                'id': staff.id,
+                'tenant_id': staff.tenant_id,
+                'tenant_name': staff.tenant.full_name,
+                'name': staff.name,
+                'designation': staff.designation,
+                'mobile_number': staff.mobile_number,
+                'email': staff.email or '',
+                'unit_id': staff.unit_id,
+                'unit_name': staff.unit.name if staff.unit else '',
+                'status': staff.status
+            }
+            for staff in qs
+        ]
+
+        return api_response(
+            True,
+            "Staff members retrieved successfully.",
+            data
+        )
 
 class OpenAPISchemaAPIView(JWTAPIView):
     """Serves OpenAPI 3.0 specification for Mobiz Mobile APIs."""
@@ -1887,7 +1921,10 @@ class OpenAPISchemaAPIView(JWTAPIView):
                 "description": "REST APIs for Tenant and Building Security Mobile Applications.",
             },
             "servers": [
-                {"url": "http://68.183.94.11:8084/api/", "description": "Current Server"}
+                {
+                    "url": "http://68.183.94.11:8084/api/",
+                    "description": "Current Server"
+                }
             ],
             "components": {
                 "securitySchemes": {
@@ -1941,28 +1978,36 @@ class OpenAPISchemaAPIView(JWTAPIView):
                     "get": {
                         "tags": ["Tenant Auth"],
                         "summary": "Retrieve logged-in Tenant profile",
-                        "responses": {"200": {"description": "Tenant profile"}}
+                        "responses": {
+                            "200": {"description": "Tenant profile"}
+                        }
                     }
                 },
                 "/tenant/profile/": {
                     "patch": {
                         "tags": ["Tenant Application"],
                         "summary": "Update Tenant profile",
-                        "responses": {"200": {"description": "Updated Tenant profile"}}
+                        "responses": {
+                            "200": {"description": "Updated Tenant profile"}
+                        }
                     }
                 },
                 "/tenant/units/": {
                     "get": {
                         "tags": ["Tenant Application"],
                         "summary": "List active units allocated to the Tenant",
-                        "responses": {"200": {"description": "Allocated units"}}
+                        "responses": {
+                            "200": {"description": "Allocated units"}
+                        }
                     }
                 },
                 "/tenant/guest-visits/": {
                     "get": {
                         "tags": ["Tenant Application"],
                         "summary": "List all Tenant guest visits",
-                        "responses": {"200": {"description": "Guest visit list"}}
+                        "responses": {
+                            "200": {"description": "Guest visit list"}
+                        }
                     }
                 },
                 "/tenant/guest-visits/{id}/": {
@@ -1977,14 +2022,18 @@ class OpenAPISchemaAPIView(JWTAPIView):
                                 "schema": {"type": "integer"}
                             }
                         ],
-                        "responses": {"200": {"description": "Guest visit details"}}
+                        "responses": {
+                            "200": {"description": "Guest visit details"}
+                        }
                     }
                 },
                 "/tenant/guest-visits/history/": {
                     "get": {
                         "tags": ["Tenant Application"],
                         "summary": "Retrieve Tenant visit history",
-                        "responses": {"200": {"description": "Visit history"}}
+                        "responses": {
+                            "200": {"description": "Visit history"}
+                        }
                     }
                 },
                 "/tenant/gate-passes/{id}/": {
@@ -1999,7 +2048,9 @@ class OpenAPISchemaAPIView(JWTAPIView):
                                 "schema": {"type": "integer"}
                             }
                         ],
-                        "responses": {"200": {"description": "Gate Pass and QR data"}}
+                        "responses": {
+                            "200": {"description": "Gate Pass and QR data"}
+                        }
                     }
                 },
                 "/tenant/gate-passes/by-code/{code}/": {
@@ -2014,28 +2065,36 @@ class OpenAPISchemaAPIView(JWTAPIView):
                                 "schema": {"type": "string"}
                             }
                         ],
-                        "responses": {"200": {"description": "Gate Pass and QR data"}}
+                        "responses": {
+                            "200": {"description": "Gate Pass and QR data"}
+                        }
                     }
                 },
                 "/tenant/visitors/active/": {
                     "get": {
                         "tags": ["Tenant Application"],
                         "summary": "Retrieve active visitors for Tenant units",
-                        "responses": {"200": {"description": "Active visitors"}}
+                        "responses": {
+                            "200": {"description": "Active visitors"}
+                        }
                     }
                 },
                 "/tenant/notifications/": {
                     "get": {
                         "tags": ["Notifications"],
                         "summary": "List Tenant notifications",
-                        "responses": {"200": {"description": "Notifications"}}
+                        "responses": {
+                            "200": {"description": "Notifications"}
+                        }
                     }
                 },
                 "/tenant/notifications/unread-count/": {
                     "get": {
                         "tags": ["Notifications"],
                         "summary": "Get unread notification count",
-                        "responses": {"200": {"description": "Unread count"}}
+                        "responses": {
+                            "200": {"description": "Unread count"}
+                        }
                     }
                 },
                 "/tenant/notifications/{id}/read/": {
@@ -2050,14 +2109,18 @@ class OpenAPISchemaAPIView(JWTAPIView):
                                 "schema": {"type": "integer"}
                             }
                         ],
-                        "responses": {"200": {"description": "Notification marked as read"}}
+                        "responses": {
+                            "200": {"description": "Notification marked as read"}
+                        }
                     }
                 },
                 "/tenant/notifications/mark-all-read/": {
                     "post": {
                         "tags": ["Notifications"],
                         "summary": "Mark all Tenant notifications as read",
-                        "responses": {"200": {"description": "Notifications marked as read"}}
+                        "responses": {
+                            "200": {"description": "Notifications marked as read"}
+                        }
                     }
                 },
                 "/security/tenants/": {
@@ -2072,35 +2135,45 @@ class OpenAPISchemaAPIView(JWTAPIView):
                                 "schema": {"type": "string"}
                             }
                         ],
-                        "responses": {"200": {"description": "Building-scoped tenant list"}}
+                        "responses": {
+                            "200": {"description": "Building-scoped tenant list"}
+                        }
                     }
                 },
                 "/security/guest-visits/walk-in/": {
                     "post": {
                         "tags": ["Security Application"],
                         "summary": "Register a walk-in guest for Tenant approval",
-                        "responses": {"201": {"description": "Created walk-in visit"}}
+                        "responses": {
+                            "201": {"description": "Created walk-in visit"}
+                        }
                     }
                 },
                 "/security/visitors/history/": {
                     "get": {
                         "tags": ["Security Services"],
                         "summary": "Retrieve visitor history in assigned Building",
-                        "responses": {"200": {"description": "Visitor history"}}
+                        "responses": {
+                            "200": {"description": "Visitor history"}
+                        }
                     }
                 },
                 "/security/notifications/": {
                     "get": {
                         "tags": ["Notifications"],
                         "summary": "List Security notifications",
-                        "responses": {"200": {"description": "Notifications"}}
+                        "responses": {
+                            "200": {"description": "Notifications"}
+                        }
                     }
                 },
                 "/security/notifications/unread-count/": {
                     "get": {
                         "tags": ["Notifications"],
                         "summary": "Get unread Security notification count",
-                        "responses": {"200": {"description": "Unread count"}}
+                        "responses": {
+                            "200": {"description": "Unread count"}
+                        }
                     }
                 },
                 "/security/notifications/{id}/read/": {
@@ -2115,14 +2188,18 @@ class OpenAPISchemaAPIView(JWTAPIView):
                                 "schema": {"type": "integer"}
                             }
                         ],
-                        "responses": {"200": {"description": "Notification marked as read"}}
+                        "responses": {
+                            "200": {"description": "Notification marked as read"}
+                        }
                     }
                 },
                 "/security/notifications/mark-all-read/": {
                     "post": {
                         "tags": ["Notifications"],
                         "summary": "Mark all Security notifications as read",
-                        "responses": {"200": {"description": "Notifications marked as read"}}
+                        "responses": {
+                            "200": {"description": "Notifications marked as read"}
+                        }
                     }
                 },
                 "/auth/token/refresh/": {
@@ -2130,7 +2207,9 @@ class OpenAPISchemaAPIView(JWTAPIView):
                         "tags": ["Authentication"],
                         "summary": "Refresh JWT access token",
                         "security": [],
-                        "responses": {"200": {"description": "New access token"}}
+                        "responses": {
+                            "200": {"description": "New access token"}
+                        }
                     }
                 },
                 "/tenant/dashboard/": {
@@ -2151,42 +2230,42 @@ class OpenAPISchemaAPIView(JWTAPIView):
                         "summary": "View Requests Awaiting Tenant Approval"
                     }
                 },
-               "/tenant/guest-visits/{id}/approve/": {
-    "post": {
-        "tags": ["Tenant Application"],
-        "summary": "Approve Walk-in Visit Request (Generates Gate Pass)",
-        "parameters": [
-            {
-                "name": "id",
-                "in": "path",
-                "required": True,
-                "description": "Guest Visit ID",
-                "schema": {
-                    "type": "integer",
-                    "example": 2
-                }
-            }
-        ]
-    }
-},
-"/tenant/guest-visits/{id}/reject/": {
-    "post": {
-        "tags": ["Tenant Application"],
-        "summary": "Reject Walk-in Visit Request",
-        "parameters": [
-            {
-                "name": "id",
-                "in": "path",
-                "required": True,
-                "description": "Guest Visit ID",
-                "schema": {
-                    "type": "integer",
-                    "example": 2
-                }
-            }
-        ]
-    }
-},
+                "/tenant/guest-visits/{id}/approve/": {
+                    "post": {
+                        "tags": ["Tenant Application"],
+                        "summary": "Approve Walk-in Visit Request (Generates Gate Pass)",
+                        "parameters": [
+                            {
+                                "name": "id",
+                                "in": "path",
+                                "required": True,
+                                "description": "Guest Visit ID",
+                                "schema": {
+                                    "type": "integer",
+                                    "example": 2
+                                }
+                            }
+                        ]
+                    }
+                },
+                "/tenant/guest-visits/{id}/reject/": {
+                    "post": {
+                        "tags": ["Tenant Application"],
+                        "summary": "Reject Walk-in Visit Request",
+                        "parameters": [
+                            {
+                                "name": "id",
+                                "in": "path",
+                                "required": True,
+                                "description": "Guest Visit ID",
+                                "schema": {
+                                    "type": "integer",
+                                    "example": 2
+                                }
+                            }
+                        ]
+                    }
+                },
                 "/tenant/gate-passes/": {
                     "get": {
                         "tags": ["Tenant Application"],
@@ -2250,25 +2329,49 @@ class OpenAPISchemaAPIView(JWTAPIView):
                 "/security/units/{pk}/": {
                     "get": {
                         "tags": ["Security Services"],
-                        "summary": "Retrieve Unit details in assigned Building"
+                        "summary": "Retrieve Unit details in assigned Building",
+                        "parameters": [
+                            {
+                                "name": "pk",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"}
+                            }
+                        ]
                     }
                 },
                 "/security/tenants/{pk}/": {
                     "get": {
                         "tags": ["Security Services"],
-                        "summary": "Retrieve Tenant details in assigned Building"
+                        "summary": "Retrieve Tenant details in assigned Building",
+                        "parameters": [
+                            {
+                                "name": "pk",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"}
+                            }
+                        ]
                     }
                 },
                 "/security/visitors/{pk}/": {
                     "get": {
                         "tags": ["Security Services"],
-                        "summary": "Retrieve visitor details in assigned Building"
+                        "summary": "Retrieve visitor details in assigned Building",
+                        "parameters": [
+                            {
+                                "name": "pk",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"}
+                            }
+                        ]
                     }
                 },
                 "/security/gate-passes/{code}/": {
                     "get": {
                         "tags": ["Security Services"],
-                        "summary": "Lookup and verify Gate Pass by code",
+                        "summary": "Lookup Gate Pass by code",
                         "parameters": [
                             {
                                 "name": "code",
@@ -2277,111 +2380,152 @@ class OpenAPISchemaAPIView(JWTAPIView):
                                 "schema": {"type": "string"},
                                 "description": "Enter Gate Pass code"
                             }
-                        ]
+                        ],
+                        "responses": {
+                            "200": {"description": "Gate Pass details"},
+                            "401": {"description": "Authentication required"},
+                            "404": {"description": "Gate Pass not found"}
+                        }
                     }
                 },
                 "/security/id-cards/": {
                     "get": {
                         "tags": ["Security Services"],
-                        "summary": "List dynamic ID card inventory (existing IDTag records)"
+                        "summary": "List dynamic ID card inventory",
+                        "responses": {
+                            "200": {"description": "ID card inventory"}
+                        }
                     }
                 },
                 "/security/id-tags/": {
                     "get": {
                         "tags": ["Security Services"],
-                        "summary": "List ID Tag inventory"
+                        "summary": "List ID Tag inventory",
+                        "responses": {
+                            "200": {"description": "ID Tag inventory"}
+                        }
                     }
                 },
                 "/security/id-tags/history/": {
                     "get": {
                         "tags": ["Security Services"],
-                        "summary": "List ID Tag issue/return history"
+                        "summary": "List ID Tag issue/return history",
+                        "responses": {
+                            "200": {"description": "ID Tag history"}
+                        }
                     }
                 },
                 "/security/hold-documents/": {
                     "get": {
                         "tags": ["Security Services"],
-                        "summary": "List/search Hold Documents"
+                        "summary": "List/search Hold Documents",
+                        "responses": {
+                            "200": {"description": "Hold Documents list"}
+                        }
                     },
                     "post": {
                         "tags": ["Security Services"],
-                        "summary": "Create Hold Document linked to a visit"
+                        "summary": "Create Hold Document linked to a visit",
+                        "responses": {
+                            "201": {"description": "Hold Document created"}
+                        }
                     }
                 },
                 "/security/hold-documents/{pk}/": {
                     "get": {
                         "tags": ["Security Services"],
-                        "summary": "Retrieve Hold Document details"
+                        "summary": "Retrieve Hold Document details",
+                        "parameters": [
+                            {
+                                "name": "pk",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"},
+                                "description": "Hold Document ID"
+                            }
+                        ],
+                        "responses": {
+                            "200": {"description": "Hold Document details"},
+                            "404": {"description": "Hold Document not found"}
+                        }
                     }
                 },
                 "/security/hold-documents/{pk}/collect/": {
                     "post": {
                         "tags": ["Security Services"],
-                        "summary": "Record Hold Document collection"
-                    }
-                },
-"/tenant/family-members/": {
-    "get": {
-        "tags": ["Tenant Application"],
-        "summary": "List Tenant Family Members",
-        "responses": {
-            "200": {
-                "description": "Tenant family members retrieved successfully."
-            }
-        }
-    },
-    "post": {
-        "tags": ["Tenant Application"],
-        "summary": "Add Tenant Family Member",
-        "requestBody": {
-            "required": True,
-            "content": {
-                "application/json": {
-                    "schema": {
-                        "type": "object",
-                        "required": [
-                            "name",
-                            "mobile_number",
-                            "relationship"
-                        ],
-                        "properties": {
-                            "name": {
-                                "type": "string",
-                                "example": "name"
-                            },
-                            "mobile_number": {
-                                "type": "string",
-                                "example": "mobile number"
-                            },
-                            "relationship": {
-                                "type": "string",
-                                "example": "Relationship"
-                            },
-                            "email": {
-                                "type": "string",
-                                "example": "Family Member@example.com"
+                        "summary": "Record Hold Document collection",
+                        "parameters": [
+                            {
+                                "name": "pk",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"},
+                                "description": "Hold Document ID"
                             }
+                        ],
+                        "responses": {
+                            "200": {"description": "Collection recorded"},
+                            "404": {"description": "Hold Document not found"}
                         }
                     }
-                }
-            }
-        },
-        "responses": {
-            "201": {
-                "description": "Family member added successfully."
-            },
-            "400": {
-                "description": "Invalid family member data."
-            },
-            "401": {
-                "description": "Authentication required."
-            }
-        }
-    }
-},                "/tenant/staff-members/": {
+                },
+                "/tenant/family-members/": {
                     "get": {
                         "tags": ["Tenant Application"],
-                        "summary": "List authenticated Tenant staff members"
+                        "summary": "List Tenant Family Members",
+                        "responses": {
+                            "200": {
+                                "description": "Tenant family members retrieved successfully."
+                            }
+                        }
+                    },
+                    "post": {
+                        "tags": ["Tenant Application"],
+                        "summary": "Add Tenant Family Member",
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "required": [
+                                            "name",
+                                            "mobile_number",
+                                            "relationship"
+                                        ],
+                                        "properties": {
+                                            "name": {
+                                                "type": "string",
+                                                "example": "name"
+                                            },
+                                            "mobile_number": {
+                                                "type": "string",
+                                                "example": "mobile number"
+                                            },
+                                            "relationship": {
+                                                "type": "string",
+                                                "example": "Relationship"
+                                            },
+                                            "email": {
+                                                "type": "string",
+                                                "example": "Family Member@example.com"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "201": {
+                                "description": "Family member added successfully."
+                            },
+                            "400": {
+                                "description": "Invalid family member data."
+                            },
+                            "401": {
+                                "description": "Authentication required."
+                            }
+                        }
                     }
                 },
                 "/tenant/guest-visits/upcoming/": {
@@ -2425,18 +2569,42 @@ class OpenAPISchemaAPIView(JWTAPIView):
                             "404": {"description": "Guest visit not found"}
                         }
                     }
+                },
+                "/security/staff-members/": {
+                    "get": {
+                        "tags": ["Security Application"],
+                        "summary": "List staff members in assigned building",
+                        "responses": {
+                            "200": {
+                                "description": "List of staff members"
+                            },
+                            "401": {
+                                "description": "Authentication required"
+                            },
+                            "403": {
+                                "description": "Permission denied"
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        # Publish the request fields required by the mobile clients in Swagger.
+        # Request schemas
         request_schemas = {
             "LoginRequest": {
-                "type": "object", "required": ["username", "password"],
+                "type": "object",
+                "required": ["username", "password"],
                 "properties": {
-                    "username": {"type": "string", "example": "tenant@example.com"},
-                    "password": {"type": "string", "format": "password"},
-                },
+                    "username": {
+                        "type": "string",
+                        "example": "tenant@example.com"
+                    },
+                    "password": {
+                        "type": "string",
+                        "format": "password"
+                    }
+                }
             },
             "TenantProfileUpdateRequest": {
                 "type": "object",
@@ -2451,98 +2619,214 @@ class OpenAPISchemaAPIView(JWTAPIView):
             },
             "TenantAdvanceVisitRequest": {
                 "type": "object",
-                "required": ["unit", "guest_name", "guest_mobile_number", "purpose_of_visit", "visit_date"],
+                "required": [
+                    "unit",
+                    "guest_name",
+                    "guest_mobile_number",
+                    "purpose_of_visit",
+                    "visit_date"
+                ],
                 "properties": {
                     "unit": {"type": "integer"},
                     "guest_name": {"type": "string"},
                     "guest_mobile_number": {"type": "string"},
-                    "purpose_of_visit": {"type": "integer", "description": "Active Purpose of Visit primary key"},
+                    "purpose_of_visit": {
+                        "type": "integer",
+                        "description": "Active Purpose of Visit primary key"
+                    },
                     "visit_date": {"type": "string", "format": "date"},
                     "visit_time": {"type": "string", "format": "time"},
                     "vehicle_details": {"type": "string"},
-                    "additional_visitors": {"type": "integer", "minimum": 0, "maximum": 100},
-                    "accompanying_people": {"type": "array", "items": {"type": "object",
-                        "required": ["name", "mobile_number"],
-                        "properties": {"name": {"type": "string"}, "mobile_number": {"type": "string"}}}},
+                    "additional_visitors": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                    },
+                    "accompanying_people": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["name", "mobile_number"],
+                            "properties": {
+                                "name": {"type": "string"},
+                                "mobile_number": {"type": "string"}
+                            }
+                        }
+                    },
                     "notes": {"type": "string"},
-                    "guest_photo": {"type": "string", "format": "binary"},
-                },
+                    "guest_photo": {"type": "string", "format": "binary"}
+                }
             },
             "SecurityWalkInRequest": {
                 "type": "object",
-                "required": ["tenant", "unit", "guest_name", "guest_mobile_number", "purpose_of_visit", "visit_date"],
+                "required": [
+                    "tenant",
+                    "unit",
+                    "guest_name",
+                    "guest_mobile_number",
+                    "purpose_of_visit",
+                    "visit_date"
+                ],
                 "properties": {
                     "tenant": {"type": "integer"},
                     "unit": {"type": "integer"},
                     "guest_name": {"type": "string"},
                     "guest_mobile_number": {"type": "string"},
-                    "purpose_of_visit": {"type": "integer", "description": "Active Purpose of Visit primary key"},
+                    "purpose_of_visit": {
+                        "type": "integer",
+                        "description": "Active Purpose of Visit primary key"
+                    },
                     "visit_date": {"type": "string", "format": "date"},
                     "visit_time": {"type": "string", "format": "time"},
                     "vehicle_details": {"type": "string"},
-                    "additional_visitors": {"type": "integer", "minimum": 0, "maximum": 100},
-                    "accompanying_people": {"type": "array", "items": {"type": "object",
-                        "required": ["name", "mobile_number"],
-                        "properties": {"name": {"type": "string"}, "mobile_number": {"type": "string"}}}},
+                    "additional_visitors": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                    },
+                    "accompanying_people": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["name", "mobile_number"],
+                            "properties": {
+                                "name": {"type": "string"},
+                                "mobile_number": {"type": "string"}
+                            }
+                        }
+                    },
                     "notes": {"type": "string"},
-                    "guest_photo": {"type": "string", "format": "binary"},
-                },
+                    "guest_photo": {"type": "string", "format": "binary"}
+                }
             },
             "GatePassVerifyRequest": {
-                "type": "object", "required": ["code"],
-                "properties": {"code": {"type": "string", "description": "Gate Pass code or QR payload"}},
+                "type": "object",
+                "required": ["code"],
+                "properties": {
+                    "code": {
+                        "type": "string",
+                        "description": "Gate Pass code or QR payload"
+                    }
+                }
             },
             "CheckInRequest": {
                 "type": "object",
-                "description": "Identify the visit using gate_pass_code, code, or visit_id. id_type and id_number are optional but must be supplied together.",
+                "description": (
+                    "Identify the visit using gate_pass_code, code, or visit_id. "
+                    "id_type and id_number are optional but must be supplied together."
+                ),
                 "properties": {
-                    "gate_pass_code": {"type": "string"}, "code": {"type": "string"},
+                    "gate_pass_code": {"type": "string"},
+                    "code": {"type": "string"},
                     "visit_id": {"type": "integer"},
-                    "id_type": {"type": "string", "enum": ["national_id", "passport", "driving_license", "other"]},
-                    "id_number": {"type": "string"}, "notes": {"type": "string"},
+                    "id_type": {
+                        "type": "string",
+                        "enum": [
+                            "national_id",
+                            "passport",
+                            "driving_license",
+                            "other"
+                        ]
+                    },
+                    "id_number": {"type": "string"},
+                    "notes": {"type": "string"}
                 },
-                "oneOf": [{"required": ["gate_pass_code"]}, {"required": ["code"]}, {"required": ["visit_id"]}],
+                "oneOf": [
+                    {"required": ["gate_pass_code"]},
+                    {"required": ["code"]},
+                    {"required": ["visit_id"]}
+                ]
             },
             "CheckOutRequest": {
                 "type": "object",
                 "properties": {
-                    "gate_pass_code": {"type": "string"}, "code": {"type": "string"},
-                    "visit_id": {"type": "integer"}, "return_id": {"type": "boolean", "default": False},
-                    "notes": {"type": "string"},
-                },
+                    "gate_pass_code": {"type": "string"},
+                    "code": {"type": "string"},
+                    "visit_id": {"type": "integer"},
+                    "return_id": {
+                        "type": "boolean",
+                        "default": False
+                    },
+                    "notes": {"type": "string"}
+                }
             },
             "ReturnIdCardRequest": {
                 "type": "object",
-                "properties": {"gate_pass_code": {"type": "string"}, "visit_id": {"type": "integer"}},
-                "oneOf": [{"required": ["gate_pass_code"]}, {"required": ["visit_id"]}],
+                "properties": {
+                    "gate_pass_code": {"type": "string"},
+                    "visit_id": {"type": "integer"}
+                },
+                "oneOf": [
+                    {"required": ["gate_pass_code"]},
+                    {"required": ["visit_id"]}
+                ]
             },
             "ReturnIdTagRequest": {
                 "type": "object",
-                "properties": {"tag_number": {"type": "string"}, "issue_id": {"type": "integer"}},
-                "oneOf": [{"required": ["tag_number"]}, {"required": ["issue_id"]}],
+                "properties": {
+                    "tag_number": {"type": "string"},
+                    "issue_id": {"type": "integer"}
+                },
+                "oneOf": [
+                    {"required": ["tag_number"]},
+                    {"required": ["issue_id"]}
+                ]
             },
             "TokenRefreshRequest": {
-                "type": "object", "required": ["refresh"],
-                "properties": {"refresh": {"type": "string"}},
+                "type": "object",
+                "required": ["refresh"],
+                "properties": {
+                    "refresh": {"type": "string"}
+                }
             },
             "TenantChangePasswordRequest": {
-                "type": "object", "required": ["old_password", "new_password", "confirm_password"],
-                "properties": {"old_password": {"type": "string", "format": "password"},
-                    "new_password": {"type": "string", "format": "password"},
-                    "confirm_password": {"type": "string", "format": "password"}},
+                "type": "object",
+                "required": [
+                    "old_password",
+                    "new_password",
+                    "confirm_password"
+                ],
+                "properties": {
+                    "old_password": {
+                        "type": "string",
+                        "format": "password"
+                    },
+                    "new_password": {
+                        "type": "string",
+                        "format": "password"
+                    },
+                    "confirm_password": {
+                        "type": "string",
+                        "format": "password"
+                    }
+                }
             },
             "HoldDocumentCreateRequest": {
-                "type": "object", "required": ["visit_id", "item_name"],
-                "properties": {"visit_id": {"type": "integer"},
-                    "person_type": {"type": "string", "enum": ["guest", "tenant", "staff", "other"]},
-                    "person_name": {"type": "string"}, "person_mobile": {"type": "string"},
-                    "item_name": {"type": "string"}, "description": {"type": "string"},
-                    "quantity": {"type": "integer", "minimum": 1},
-                    "reference_number": {"type": "string"}, "notes": {"type": "string"}},
-            },
+                "type": "object",
+                "required": ["visit_id", "item_name"],
+                "properties": {
+                    "visit_id": {"type": "integer"},
+                    "person_type": {
+                        "type": "string",
+                        "enum": ["guest", "tenant", "staff", "other"]
+                    },
+                    "person_name": {"type": "string"},
+                    "person_mobile": {"type": "string"},
+                    "item_name": {"type": "string"},
+                    "description": {"type": "string"},
+                    "quantity": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "reference_number": {"type": "string"},
+                    "notes": {"type": "string"}
+                }
+            }
         }
+
         schema["components"].setdefault("schemas", {}).update(request_schemas)
 
+        # Attach request schemas to their respective API operations
         request_bindings = {
             "/auth/login/": ("post", "LoginRequest"),
             "/tenant/auth/login/": ("post", "LoginRequest"),
@@ -2557,48 +2841,96 @@ class OpenAPISchemaAPIView(JWTAPIView):
             "/security/return-id-tag/": ("post", "ReturnIdTagRequest"),
             "/auth/token/refresh/": ("post", "TokenRefreshRequest"),
             "/tenant/auth/change-password/": ("post", "TenantChangePasswordRequest"),
-            "/security/hold-documents/": ("post", "HoldDocumentCreateRequest"),
+            "/security/hold-documents/": ("post", "HoldDocumentCreateRequest")
         }
+
         for path, (method, schema_name) in request_bindings.items():
             operation = schema["paths"].get(path, {}).get(method)
-            if operation is not None:
-                body_schema = {"$ref": f"#/components/schemas/{schema_name}"}
-                content = {
-                    "application/json": {"schema": body_schema},
-                }
-                if schema_name in {"TenantAdvanceVisitRequest", "SecurityWalkInRequest"}:
-                    content["multipart/form-data"] = {"schema": body_schema}
-                operation["requestBody"] = {"required": True, "content": content}
 
-        # Every operation returns the same Mobiz JSON envelope. Include response
-        # schemas (not description-only responses) so mobile clients can inspect
-        # the success payload and validation/authentication error shape.
+            if operation is not None:
+                body_schema = {
+                    "$ref": f"#/components/schemas/{schema_name}"
+                }
+
+                content = {
+                    "application/json": {
+                        "schema": body_schema
+                    }
+                }
+
+                if schema_name in {
+                    "TenantAdvanceVisitRequest",
+                    "SecurityWalkInRequest"
+                }:
+                    content["multipart/form-data"] = {
+                        "schema": body_schema
+                    }
+
+                operation["requestBody"] = {
+                    "required": True,
+                    "content": content
+                }
+
+        # Common success and error response schemas
         schema_components = schema["components"].setdefault("schemas", {})
+
         schema_components.update({
             "MobizSuccessResponse": {
-                "type": "object", "required": ["success", "message", "data"],
+                "type": "object",
+                "required": ["success", "message", "data"],
                 "properties": {
-                    "success": {"type": "boolean", "example": True},
-                    "message": {"type": "string", "example": "Request completed successfully."},
-                    "data": {"oneOf": [
-                        {"type": "object", "additionalProperties": True},
-                        {"type": "array", "items": {}},
-                        {"type": "string"}, {"type": "number"}, {"type": "boolean"}
-                    ]}
+                    "success": {
+                        "type": "boolean",
+                        "example": True
+                    },
+                    "message": {
+                        "type": "string",
+                        "example": "Request completed successfully."
+                    },
+                    "data": {
+                        "oneOf": [
+                            {
+                                "type": "object",
+                                "additionalProperties": True
+                            },
+                            {
+                                "type": "array",
+                                "items": {}
+                            },
+                            {"type": "string"},
+                            {"type": "number"},
+                            {"type": "boolean"}
+                        ]
+                    }
                 }
             },
             "MobizErrorResponse": {
-                "type": "object", "required": ["success", "message", "errors"],
+                "type": "object",
+                "required": ["success", "message", "errors"],
                 "properties": {
-                    "success": {"type": "boolean", "example": False},
-                    "message": {"type": "string", "example": "Validation failed."},
-                    "errors": {"type": "object", "additionalProperties": True}
+                    "success": {
+                        "type": "boolean",
+                        "example": False
+                    },
+                    "message": {
+                        "type": "string",
+                        "example": "Validation failed."
+                    },
+                    "errors": {
+                        "type": "object",
+                        "additionalProperties": True
+                    }
                 }
             }
         })
+
+        # Add common response definitions to every API operation
         for path_item in schema["paths"].values():
             for method, operation in path_item.items():
-                if method.lower() not in {"get", "post", "put", "patch", "delete"}:
+
+                if method.lower() not in {
+                    "get", "post", "put", "patch", "delete"
+                }:
                     continue
 
                 responses = operation.setdefault("responses", {})
@@ -2618,11 +2950,16 @@ class OpenAPISchemaAPIView(JWTAPIView):
                         success_code,
                         {"description": "Successful response"}
                     )
+
                     responses[success_code].setdefault(
                         "content", {}
                     ).setdefault(
                         "application/json",
-                        {"schema": {"$ref": "#/components/schemas/MobizSuccessResponse"}}
+                        {
+                            "schema": {
+                                "$ref": "#/components/schemas/MobizSuccessResponse"
+                            }
+                        }
                     )
 
                 for error_code, description in (
@@ -2631,16 +2968,19 @@ class OpenAPISchemaAPIView(JWTAPIView):
                     ("403", "Permission denied"),
                     ("404", "Resource not found")
                 ):
-                    responses.setdefault(error_code, {
-                        "description": description,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/MobizErrorResponse"
+                    responses.setdefault(
+                        error_code,
+                        {
+                            "description": description,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "$ref": "#/components/schemas/MobizErrorResponse"
+                                    }
                                 }
                             }
                         }
-                    })
+                    )
 
         return Response(schema)
 

@@ -3298,8 +3298,9 @@ def guest_visit_gate_pass(request, pk):
         return redirect('guest_visit_list')
     # QR opens the verification page directly. The Entry / Visitor Number
     # remains the lookup key used by the verification endpoint.
-    qr_data = request.build_absolute_uri(
-        reverse('gate_pass_scan', kwargs={'code': visit.gate_pass_code})
+    qr_data = (
+    f"http://68.183.94.11:8084"
+    f"{reverse('gate_pass_scan', kwargs={'code': visit.gate_pass_code})}"
     )
     qr_code_data = ''
     try:

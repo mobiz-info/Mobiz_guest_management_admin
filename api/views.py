@@ -1872,7 +1872,7 @@ class OpenAPISchemaAPIView(JWTAPIView):
                 "description": "REST APIs for Tenant and Building Security Mobile Applications.",
             },
             "servers": [
-                {"url": request.build_absolute_uri('/api/'), "description": "Current Server"}
+                {"url": "http://68.183.94.11:8084/api/", "description": "Current Server"}
             ],
             "components": {
                 "securitySchemes": {
